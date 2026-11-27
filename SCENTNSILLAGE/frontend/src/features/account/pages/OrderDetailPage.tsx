@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Circle, Clock3, Package, Truck } from "lucide-react";
 import { Container } from "@/components/common/Container";
 import { Button } from "@/components/common/Button";
@@ -12,8 +12,13 @@ const date = (value?: string) => value ? new Date(value).toLocaleString("en-IN",
 
 export function OrderDetailPage() {
   const { id = "" } = useParams();
+  const qc = useQueryClient();
   const query = useQuery({ queryKey: ["my-order", id], queryFn: () => accountService.order(id), enabled: Boolean(id) });
   const order = query.data?.data.order;
+  const cancelMutation = useMutation({
+    mutationFn: () => accountService.cancelOrder(id, "Cancelled by customer"),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["my-order", id] }); qc.invalidateQueries({ queryKey: ["my-orders"] }); },
+  });
 
   return <Container><div className="py-10 sm:py-14">
     <Link to="/account/orders" className="text-xs underline">← Back to order history</Link>
@@ -47,6 +52,9 @@ export function OrderDetailPage() {
           <section className="border border-ink/10 p-5 sm:p-7"><h2 className="font-display text-2xl">Order summary</h2><div className="mt-5 space-y-3 text-sm"><div className="flex justify-between"><span className="text-muted">Subtotal</span><span>{formatMoney(order.subtotal)}</span></div><div className="flex justify-between"><span className="text-muted">Shipping</span><span>{order.shippingFee === 0 ? "Free" : formatMoney(order.shippingFee)}</span></div><div className="flex justify-between border-t border-ink/10 pt-4 text-base"><strong>Total</strong><strong>{formatMoney(order.total)}</strong></div></div></section>
         </aside>
       </div>
+      {order.status !== "cancelled" && order.paymentMethod === "cod" && order.paymentStatus === "pending" && ["pending", "confirmed", "processing"].includes(order.status) && <section className="mt-7 border border-amber-300 bg-amber-50/60 p-5 sm:p-6"><h2 className="font-semibold">Cancel this order</h2><p className="mt-2 text-sm text-muted">You can cancel this Cash on Delivery order before it is dispatched. Reserved stock will be restored safely.</p><Button className="mt-4" variant="secondary" disabled={cancelMutation.isPending} onClick={() => { if (window.confirm(`Cancel order ${order.orderNumber}? This cannot be undone.`)) cancelMutation.mutate(); }}>{cancelMutation.isPending ? "Cancelling…" : "Cancel order"}</Button>{cancelMutation.isError && <p role="alert" className="mt-3 text-sm text-red-700">{(cancelMutation.error as Error).message}</p>}{cancelMutation.isSuccess && <p className="mt-3 text-sm text-green-700">Order cancelled successfully.</p>}</section>}
+      {order.status === "cancelled" && order.cancellationReason && <p className="mt-5 text-sm text-muted">Cancellation reason: {order.cancellationReason}</p>}
+      {order.refund?.processedAt && <p className="mt-3 text-sm text-muted">Refund recorded: ₹{Number(order.refund.amount ?? 0).toLocaleString("en-IN")} · Reference {order.refund.reference} · {date(order.refund.processedAt)}</p>}
       <div className="mt-8"><Link to="/account/orders"><Button variant="secondary">Back to my orders</Button></Link></div>
     </>}
   </div></Container>;

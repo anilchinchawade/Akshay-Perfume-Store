@@ -8,9 +8,14 @@ export function AdminOrdersPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin", "orders"], queryFn: adminService.orders });
   const [values, setValues] = useState<Record<string, { status: string; tracking: string; courier: string; trackingUrl: string }>>({});
+  const [refundValues, setRefundValues] = useState<Record<string, { reference: string; amount: string }>>({});
 
   const m = useMutation({
     mutationFn: ({ id, status, tracking, courier, trackingUrl }: { id: string; status: string; tracking: string; courier: string; trackingUrl: string }) => adminService.updateOrder(id, status, tracking, courier, trackingUrl),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "orders"] }),
+  });
+  const refundMutation = useMutation({
+    mutationFn: ({ id, reference, amount }: { id: string; reference: string; amount: number }) => adminService.refundAndCancelOrder(id, reference, amount),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "orders"] }),
   });
   const codMutation = useMutation({
@@ -32,6 +37,9 @@ export function AdminOrdersPage() {
           {q.data?.data.orders.map(o => {
             const v = values[o._id] || { status: o.status, tracking: o.trackingNumber || "", courier: o.shipment?.courierName || "", trackingUrl: o.shipment?.trackingUrl || "" };
             const canCollectCod = o.paymentMethod === "cod" && o.status === "delivered" && o.paymentStatus === "pending";
+            const canRefund = ["upi_manual", "razorpay"].includes(o.paymentMethod) && o.paymentStatus === "paid" && ["pending", "confirmed", "processing"].includes(o.status);
+            const canRecoverRefund = o.paymentStatus === "refunded" && o.status === "cancelled" && o.inventoryStatus === "releasing" && Boolean(o.refund?.reference);
+            const refundValue = refundValues[o._id] || { reference: o.refund?.reference || "", amount: String(o.refund?.amount ?? o.total) };
             return <tr key={o._id} className="border-t align-top">
               <td className="p-4"><b>{o.orderNumber}</b><p className="text-xs text-stone-400">{new Date(o.createdAt).toLocaleDateString("en-IN")}</p></td>
               <td>{o.userId?.fullName || o.userId?.email || "Customer"}</td>
@@ -53,7 +61,7 @@ export function AdminOrdersPage() {
                   {o.shipment?.deliveredAt && <p className="text-xs text-stone-500">Delivered {new Date(o.shipment.deliveredAt).toLocaleString("en-IN")}</p>}
                 </div>
               </td>
-              <td>
+              <td className="min-w-[220px] p-3">
                 {canCollectCod ? <button
                   disabled={codMutation.isPending}
                   onClick={() => {
@@ -61,7 +69,13 @@ export function AdminOrdersPage() {
                     if (confirmed) codMutation.mutate(o._id);
                   }}
                   className="rounded bg-green-700 px-3 py-2 text-xs text-white disabled:opacity-50"
-                >Mark COD as Paid</button> : o.paymentMethod === "cod" && o.paymentStatus === "pending" ? <span className="text-xs text-stone-500">Available after Delivered</span> : <span className="text-xs text-stone-400">—</span>}
+                >Mark COD as Paid</button> : canRefund ? <div className="space-y-2">
+                  <p className="text-xs font-semibold text-amber-800">Full refund required before cancellation</p>
+                  <input value={refundValue.reference} onChange={e => setRefundValues(state => ({ ...state, [o._id]: { ...refundValue, reference: e.target.value } }))} className="w-full rounded border p-2 text-xs" placeholder="Bank / UPI refund reference" />
+                  <input type="number" min="0.01" step="0.01" value={refundValue.amount} onChange={e => setRefundValues(state => ({ ...state, [o._id]: { ...refundValue, amount: e.target.value } }))} className="w-full rounded border p-2 text-xs" placeholder="Refund amount" />
+                  <button disabled={refundMutation.isPending || refundValue.reference.trim().length < 6 || Number(refundValue.amount) !== o.total} onClick={() => { const confirmed = window.confirm(`Have you already transferred the full refund of ₹${o.total.toLocaleString("en-IN")} for ${o.orderNumber} outside this application? Only confirm after the actual refund is processed. This will cancel the order and restore stock.`); if (confirmed) refundMutation.mutate({ id: o._id, reference: refundValue.reference.trim(), amount: Number(refundValue.amount) }); }} className="rounded bg-amber-700 px-3 py-2 text-xs text-white disabled:opacity-50">Confirm refund & cancel</button>
+                </div> : canRecoverRefund ? <div className="space-y-2"><p className="text-xs text-amber-800">Refund recorded; stock restoration needs recovery.</p><button disabled={refundMutation.isPending} onClick={() => refundMutation.mutate({ id: o._id, reference: o.refund?.reference || "", amount: Number(o.refund?.amount ?? o.total) })} className="rounded bg-amber-700 px-3 py-2 text-xs text-white disabled:opacity-50">Retry stock restoration</button></div> : o.paymentMethod === "cod" && o.paymentStatus === "pending" ? <span className="text-xs text-stone-500">Available after Delivered</span> : <span className="text-xs text-stone-400">—</span>}
+                {o.refund?.processedAt && <p className="mt-2 text-xs text-green-700">Refund {o.refund.reference} recorded</p>}
               </td>
               <td><button disabled={m.isPending} onClick={() => m.mutate({ id: o._id, status: v.status, tracking: v.tracking, courier: v.courier, trackingUrl: v.trackingUrl })} className="rounded bg-[#242321] px-3 py-2 text-xs text-white disabled:opacity-50">Save</button></td>
             </tr>;
@@ -76,5 +90,7 @@ export function AdminOrdersPage() {
     {m.isError && <p className="mt-3 text-sm text-red-600">{(m.error as Error).message}</p>}
     {codMutation.isSuccess && <p className="mt-3 text-sm text-green-700">COD collection recorded. Payment status is now Paid.</p>}
     {codMutation.isError && <p className="mt-3 text-sm text-red-600">{(codMutation.error as Error).message}</p>}
+    {refundMutation.isSuccess && <p className="mt-3 text-sm text-green-700">Refund recorded, order cancelled and stock restored.</p>}
+    {refundMutation.isError && <p className="mt-3 text-sm text-red-600">{(refundMutation.error as Error).message}</p>}
   </div>;
 }

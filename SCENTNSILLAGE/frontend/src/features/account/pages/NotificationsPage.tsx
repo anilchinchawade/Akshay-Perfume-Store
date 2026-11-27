@@ -16,7 +16,7 @@ export function NotificationsPage() {
 
   return <Container><div className="py-12 sm:py-16">
     <Link to="/account" className="text-xs underline">← My account</Link>
-    <div className="mt-8 flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Stay in the loop</p><h1 className="mt-3 font-display text-4xl">Notifications</h1><p className="mt-2 text-sm text-muted">Order confirmations, dispatch updates and delivery alerts.</p></div>
+    <div className="mt-8 flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Stay in the loop</p><h1 className="mt-3 font-display text-4xl">Notifications</h1><p className="mt-2 text-sm text-muted">Order confirmations, dispatch updates, delivery alerts and cancellation updates.</p></div>
       {Boolean(query.data?.data.unreadCount) && <Button variant="secondary" onClick={() => markAll.mutate()} disabled={markAll.isPending}><CheckCheck size={15}/> Mark all as read</Button>}
     </div>
     {query.isLoading && <p className="mt-10 animate-pulse text-sm text-muted">Loading notifications…</p>}

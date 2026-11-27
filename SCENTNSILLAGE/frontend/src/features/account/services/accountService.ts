@@ -14,6 +14,8 @@ export interface CustomerOrderDetail extends CustomerOrder {
   paymentReconciliationStatus?:"not_required"|"required"|"resolved";
   paymentReconciliationReason?:string;
   codCollection?:{collectedAt:string;amount:number};
+  refund?:{reference?:string;amount?:number;processedAt?:string;note?:string};
+  cancellationReason?:string;cancelledAt?:string;
   subtotal:number;shippingFee:number;currency:string;
   shippingAddress:{fullName?:string;email?:string;phone?:string;address?:string;city?:string;state?:string;pincode?:string};
   items:{productName:string;size?:string;quantity:number;image?:string;productSlug?:string;unitPrice?:number}[];
@@ -21,12 +23,13 @@ export interface CustomerOrderDetail extends CustomerOrder {
 }
 export interface CustomerNotification {
   _id: string; orderId: string; orderNumber: string;
-  type: "order_received" | "order_confirmed" | "order_shipped" | "order_delivered";
+  type: "order_received" | "order_confirmed" | "order_shipped" | "order_delivered" | "order_cancelled";
   title: string; message: string; link: string; readAt?: string; createdAt: string;
 }
 export const accountService = {
   orders:()=>apiRequest<{success:boolean;data:{orders:CustomerOrder[]}}>("/users/me/orders"),
   order:(id:string)=>apiRequest<{success:boolean;data:{order:CustomerOrderDetail}}>(`/users/me/orders/${encodeURIComponent(id)}`),
+  cancelOrder:(id:string,reason?:string)=>apiRequest<{success:boolean;data:{order:CustomerOrderDetail}}>(`/users/me/orders/${encodeURIComponent(id)}/cancel`,{method:"POST",body:{reason}}),
   notifications:()=>apiRequest<{success:boolean;data:{notifications:CustomerNotification[];unreadCount:number}}> ("/users/me/notifications"),
   markNotificationRead:(id:string)=>apiRequest<{success:boolean}>(`/users/me/notifications/${encodeURIComponent(id)}/read`,{method:"PATCH"}),
   markAllNotificationsRead:()=>apiRequest<{success:boolean}>("/users/me/notifications/read-all",{method:"PATCH"}),

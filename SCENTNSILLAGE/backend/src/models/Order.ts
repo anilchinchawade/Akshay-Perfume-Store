@@ -65,6 +65,20 @@ const orderSchema = new Schema({
     collectedBy: { type: Schema.Types.ObjectId, ref: "User" },
     amount: { type: Number, min: 0 },
   },
+  // A refund is recorded only after the administrator has actually processed it
+  // outside this application (bank/UPI/Razorpay dashboard).
+  refund: {
+    reference: { type: String, trim: true, maxlength: 120 },
+    amount: { type: Number, min: 0 },
+    processedAt: Date,
+    processedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    note: { type: String, trim: true, maxlength: 300 },
+  },
+  cancellationReason: { type: String, trim: true, maxlength: 300 },
+  cancelledAt: Date,
+  cancelledBy: { type: Schema.Types.ObjectId, ref: "User" },
+  // Versioned saga marker for idempotent stock restoration after cancellation/refund.
+  cancellationInventoryReleaseVersion: Number,
 }, { timestamps: true });
 
 export const Order = mongoose.models.Order || mongoose.model("Order", orderSchema);

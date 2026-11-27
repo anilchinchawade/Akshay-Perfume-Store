@@ -106,7 +106,7 @@ paymentsRouter.post("/upi/:orderId/submit", requireAuth, asyncHandler(async (req
   const submission = await ManualPaymentSubmission.create({ orderId: order._id, orderNumber: order.orderNumber, userId: req.auth!.userId, utr, screenshotUrl: input.screenshotUrl ?? "" });
   try {
     const updated = await Order.findOneAndUpdate(
-      { _id: order._id, userId: req.auth!.userId, paymentStatus: "pending", inventoryStatus: "reserved", "paymentDetails.verificationStatus": { $ne: "pending" } },
+      { _id: order._id, userId: req.auth!.userId, status: { $ne: "cancelled" }, paymentStatus: "pending", inventoryStatus: "reserved", "paymentDetails.verificationStatus": { $ne: "pending" } },
       { $set: {
         paymentDetails: { utr, screenshotUrl: input.screenshotUrl ?? "", verificationStatus: "pending" },
         ...(isExpired ? { paymentReconciliationStatus: "required", paymentReconciliationReason: "Customer submitted UTR after the reservation window. Verify actual bank/UPI credit before approving or releasing stock." } : {}),

@@ -15,6 +15,7 @@ import { releaseOrderInventory } from "../utils/inventory.js";
 import { InventoryMovement } from "../models/InventoryMovement.js";
 import { PaymentSettings } from "../models/PaymentSettings.js";
 import { ManualPaymentSubmission } from "../models/ManualPaymentSubmission.js";
+import { cancelUnpaidOrder, refundAndCancelOrder } from "../utils/orderCancellation.js";
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireAdmin);
@@ -247,6 +248,7 @@ adminRouter.get("/orders", asyncHandler(async (req, res) => {
 adminRouter.patch("/orders/:id/status", asyncHandler(async (req, res) => {
   const input = z.object({
     status: z.enum(["confirmed", "processing", "shipped", "delivered", "cancelled"]),
+    cancellationReason: z.string().trim().max(300).optional(),
     trackingNumber: z.string().trim().max(100).optional(),
     courierName: z.string().trim().max(100).optional(),
     trackingUrl: z.string().trim().max(1000).url().refine(value => /^https?:\/\//i.test(value), "Tracking URL must use HTTP or HTTPS.").optional().or(z.literal("")),
@@ -272,54 +274,80 @@ adminRouter.patch("/orders/:id/status", asyncHandler(async (req, res) => {
     return res.status(409).json({ success: false, message: "Only shipped orders can be marked Delivered." });
   }
   if (input.status === "cancelled") {
-    if (["shipped", "delivered"].includes(order.status)) return res.status(409).json({ success: false, message: "Shipped or delivered orders cannot be cancelled through this endpoint." });
-    if (order.paymentStatus === "paid") return res.status(409).json({ success: false, message: "This order is paid. Complete the refund first, then mark it refunded before cancelling and restoring inventory." });
-    if (order.inventoryStatus === "reserved") await releaseOrderInventory(order._id);
-    else if (order.inventoryStatus === "committed") return res.status(409).json({ success: false, message: "Committed inventory cannot be restored through cancellation. Use the order return/refund workflow." });
-    else if (order.inventoryStatus === "reserving" || order.inventoryStatus === "releasing") return res.status(409).json({ success: false, message: "Inventory operation is in progress or requires reconciliation. Do not retry blindly." });
+    if (order.paymentStatus === "paid") return res.status(409).json({ success: false, message: "This order is paid. Process the full refund externally, then use the Refund & Cancel action with its refund reference." });
+    const result = await cancelUnpaidOrder(String(order._id), { userId: req.auth!.userId, isAdmin: true }, input.cancellationReason || "Cancelled by store administrator");
+    if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Order not found." });
+    if (result.kind === "conflict") return res.status(409).json({ success: false, message: result.message });
+    return res.json({ success: true, data: { order: result.order, recovered: result.recovered } });
   }
-  // COD stock is already deducted at order placement. Mark it committed at dispatch so
-  // ordinary pre-dispatch cancellation can no longer restore stock.
-  if (input.status === "shipped" && order.paymentMethod === "cod" && order.inventoryStatus === "reserved") {
-    const committed = await Order.updateOne({ _id: order._id, paymentMethod: "cod", inventoryStatus: "reserved", paymentStatus: "pending" }, { $set: { inventoryStatus: "committed" } });
-    if (committed.modifiedCount !== 1) return res.status(409).json({ success: false, message: "COD inventory state changed. Refresh the order before dispatch." });
-    order.inventoryStatus = "committed";
-  }
+  // COD stock is deducted at order placement. Commit it atomically with the
+  // shipped transition so cancellation and dispatch cannot win concurrently.
   const previousStatus = order.status;
+  const expectedInventoryStatus = order.inventoryStatus;
   const now = new Date();
-  if (input.status !== order.status || input.status === "shipped") {
-    const note = input.status === "shipped"
-      ? `${order.status === "shipped" ? "Shipment details updated" : "Dispatched"} via ${input.courierName}; tracking ${input.trackingNumber}`
-      : input.status === "delivered" ? "Order marked as delivered" : `Order status updated to ${input.status}`;
-    order.statusHistory.push({ status: input.status, note, changedAt: now, changedBy: req.auth!.userId } as any);
+  const note = input.status === "shipped"
+    ? `${order.status === "shipped" ? "Shipment details updated" : "Dispatched"} via ${input.courierName}; tracking ${input.trackingNumber}`
+    : input.status === "delivered" ? "Order marked as delivered" : `Order status updated to ${input.status}`;
+  const setFields: Record<string, unknown> = { status: input.status };
+  if (input.status === "shipped" && order.paymentMethod === "cod" && order.inventoryStatus === "reserved") {
+    setFields.inventoryStatus = "committed";
   }
-  order.status = input.status;
-  if (input.trackingNumber !== undefined) order.trackingNumber = input.trackingNumber;
+  if (input.trackingNumber !== undefined) setFields.trackingNumber = input.trackingNumber;
   if (input.status === "shipped") {
-    order.shipment = {
+    setFields.shipment = {
       ...((order.shipment as any) || {}),
       courierName: input.courierName,
       trackingUrl: input.trackingUrl || undefined,
       shippedAt: order.shipment?.shippedAt ?? now,
       updatedAt: now,
       updatedBy: req.auth!.userId,
-    } as any;
+    };
   }
   if (input.status === "delivered") {
-    order.shipment = {
+    setFields.shipment = {
       ...((order.shipment as any) || {}),
       deliveredAt: now,
       updatedAt: now,
       updatedBy: req.auth!.userId,
-    } as any;
+    };
   }
-  await order.save();
+  const shouldAppendHistory = input.status !== previousStatus || input.status === "shipped";
+  const updatedOrder = await Order.findOneAndUpdate(
+    { _id: order._id, status: previousStatus, inventoryStatus: expectedInventoryStatus },
+    { $set: setFields, ...(shouldAppendHistory ? { $push: { statusHistory: { status: input.status, note, changedAt: now, changedBy: req.auth!.userId } } } : {}) },
+    { new: true, runValidators: true },
+  );
+  if (!updatedOrder) return res.status(409).json({ success: false, message: "The order or inventory state changed while this update was being saved. Refresh before retrying." });
   if (input.status !== previousStatus) {
-    if (input.status === "confirmed") await createCustomerOrderNotification({ userId: order.userId, orderId: order._id, orderNumber: order.orderNumber, type: "order_confirmed" });
-    if (input.status === "shipped") await createCustomerOrderNotification({ userId: order.userId, orderId: order._id, orderNumber: order.orderNumber, type: "order_shipped", courierName: order.shipment?.courierName, trackingNumber: order.trackingNumber });
-    if (input.status === "delivered") await createCustomerOrderNotification({ userId: order.userId, orderId: order._id, orderNumber: order.orderNumber, type: "order_delivered" });
+    if (input.status === "confirmed") await createCustomerOrderNotification({ userId: updatedOrder.userId, orderId: updatedOrder._id, orderNumber: updatedOrder.orderNumber, type: "order_confirmed" });
+    if (input.status === "shipped") await createCustomerOrderNotification({ userId: updatedOrder.userId, orderId: updatedOrder._id, orderNumber: updatedOrder.orderNumber, type: "order_shipped", courierName: updatedOrder.shipment?.courierName, trackingNumber: updatedOrder.trackingNumber });
+    if (input.status === "delivered") await createCustomerOrderNotification({ userId: updatedOrder.userId, orderId: updatedOrder._id, orderNumber: updatedOrder.orderNumber, type: "order_delivered" });
   }
-  res.json({ success: true, data: { order } });
+  res.json({ success: true, data: { order: updatedOrder } });
+}));
+
+// This endpoint records a refund only after the administrator has processed
+// the money transfer in the bank/UPI/Razorpay dashboard. It then restores stock
+// through an idempotent standalone-MongoDB compensation saga.
+adminRouter.patch("/orders/:id/refund-and-cancel", asyncHandler(async (req, res) => {
+  const input = z.object({
+    confirmRefundProcessed: z.literal(true),
+    refundReference: z.string().trim().min(6).max(120),
+    refundAmount: z.number().positive(),
+    reason: z.string().trim().max(300).optional(),
+  }).parse(req.body);
+  const orderId = String(req.params.id);
+  if (!mongoose.isValidObjectId(orderId)) return res.status(404).json({ success: false, message: "Order not found." });
+  const result = await refundAndCancelOrder(
+    orderId,
+    req.auth!.userId,
+    input.refundReference,
+    input.refundAmount,
+    input.reason || "Full refund processed by store administrator",
+  );
+  if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Order not found." });
+  if (result.kind === "conflict") return res.status(409).json({ success: false, message: result.message });
+  res.json({ success: true, data: { order: result.order, recovered: result.recovered } });
 }));
 
 // Record COD collection only after delivery has been completed. The conditional

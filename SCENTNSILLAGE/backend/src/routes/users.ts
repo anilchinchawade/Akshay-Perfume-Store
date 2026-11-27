@@ -5,6 +5,7 @@ import { User } from "../models/User.js";
 import { Order } from "../models/Order.js";
 import { Review } from "../models/Review.js";
 import { Notification } from "../models/Notification.js";
+import { cancelUnpaidOrder } from "../utils/orderCancellation.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { requireAuth } from "../middleware/auth.js";
 export const usersRouter = Router();
@@ -58,6 +59,24 @@ usersRouter.get("/me/orders", asyncHandler(async (req, res) => {
 }));
 
 
+
+// Customer cancellation is limited to unpaid, pre-dispatch orders. The service
+// conditionally claims the order and restores stock using per-product idempotency keys.
+usersRouter.post("/me/orders/:id/cancel", asyncHandler(async (req, res) => {
+    const orderId = String(req.params.id);
+    if (!mongoose.isValidObjectId(orderId)) return res.status(404).json({ success: false, message: "Order not found." });
+    const input = z.object({ reason: z.string().trim().max(300).optional() }).parse(req.body ?? {});
+    const current: any = await Order.findOne({ _id: orderId, userId: req.auth!.userId }).select("paymentMethod").lean();
+    if (!current) return res.status(404).json({ success: false, message: "Order not found." });
+    if (current.paymentMethod !== "cod") {
+        return res.status(409).json({ success: false, message: "For UPI or online-payment orders, contact the store so payment status can be checked before cancellation." });
+    }
+    const result = await cancelUnpaidOrder(orderId, { userId: req.auth!.userId }, input.reason || "Cancelled by customer", req.auth!.userId);
+    if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Order not found." });
+    if (result.kind === "conflict") return res.status(409).json({ success: false, message: result.message });
+    res.json({ success: true, data: { order: result.order, recovered: result.recovered } });
+}));
+
 // Customer order detail is strictly owner-scoped; an order ID cannot be used to
 // inspect another customer's address, payment references, or order contents.
 usersRouter.get("/me/orders/:id", asyncHandler(async (req, res) => {
@@ -90,6 +109,8 @@ usersRouter.get("/me/orders/:id", asyncHandler(async (req, res) => {
         paymentReconciliationStatus?: string;
         paymentReconciliationReason?: string;
         codCollection?: { collectedAt?: Date; amount?: number };
+        refund?: { reference?: string; amount?: number; processedAt?: Date; note?: string };
+        cancellationReason?: string; cancelledAt?: Date;
         items: unknown[];
         shippingAddress: unknown;
         subtotal: number;
@@ -120,6 +141,8 @@ usersRouter.get("/me/orders/:id", asyncHandler(async (req, res) => {
         paymentReconciliationStatus: order.paymentReconciliationStatus,
         paymentReconciliationReason: order.paymentReconciliationReason,
         codCollection: order.codCollection?.collectedAt ? { collectedAt: order.codCollection.collectedAt, amount: order.codCollection.amount } : undefined,
+        refund: order.refund?.processedAt ? { reference: order.refund.reference, amount: order.refund.amount, processedAt: order.refund.processedAt, note: order.refund.note } : undefined,
+        cancellationReason: order.cancellationReason, cancelledAt: order.cancelledAt,
         items: order.items, shippingAddress: order.shippingAddress,
         subtotal: order.subtotal, shippingFee: order.shippingFee, total: order.total,
         currency: order.currency, trackingNumber: order.trackingNumber, shipment: order.shipment,

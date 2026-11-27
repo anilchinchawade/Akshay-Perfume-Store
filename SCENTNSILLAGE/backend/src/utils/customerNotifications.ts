@@ -1,13 +1,14 @@
 import type { Types } from "mongoose";
 import { Notification } from "../models/Notification.js";
 
-type NotificationEvent = "order_received" | "order_confirmed" | "order_shipped" | "order_delivered";
+type NotificationEvent = "order_received" | "order_confirmed" | "order_shipped" | "order_delivered" | "order_cancelled";
 
 const copy: Record<NotificationEvent, (orderNumber: string, courierName?: string, trackingNumber?: string) => { title: string; message: string }> = {
   order_received: (number) => ({ title: "We received your order", message: `Your order ${number} has been placed successfully. We will keep you updated as it progresses.` }),
   order_confirmed: (number) => ({ title: "Your order is confirmed", message: `Good news! Your order ${number} is confirmed and is being prepared.` }),
   order_shipped: (number, courier, tracking) => ({ title: "Your order is on its way", message: `Order ${number} has been dispatched${courier ? ` via ${courier}` : ""}${tracking ? `. Tracking/AWB: ${tracking}` : ""}.` }),
   order_delivered: (number) => ({ title: "Your order has been delivered", message: `Order ${number} is marked as delivered. We hope you enjoy your fragrance!` }),
+  order_cancelled: (number) => ({ title: "Your order has been cancelled", message: `Order ${number} has been cancelled. If a refund was processed, allow the bank or UPI provider time to reflect it.` }),
 };
 
 export async function createCustomerOrderNotification(input: {

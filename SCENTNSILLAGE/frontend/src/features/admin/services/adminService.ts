@@ -17,6 +17,8 @@ export interface AdminOrder {
   createdAt: string;
   paidAt?: string;
   codCollection?: { collectedAt?: string; collectedBy?: string; amount?: number };
+  refund?: { reference?: string; amount?: number; processedAt?: string; note?: string };
+  inventoryStatus?: string;
   userId?: { fullName?: string; email?: string };
 }
 export interface AdminUpiSubmission {
@@ -58,6 +60,7 @@ export const adminService = {
   cloudinarySignature: () => apiRequest<ApiResult<CloudinarySignature>>("/admin/uploads/signature", { method: "POST" }),
   orders: () => apiRequest<ApiResult<{ orders: AdminOrder[] }>>("/admin/orders"),
   updateOrder: (id: string, status: string, trackingNumber: string, courierName: string, trackingUrl: string) => apiRequest<ApiResult<{ order: AdminOrder }>>(`/admin/orders/${id}/status`, { method: "PATCH", body: { status, trackingNumber, courierName, trackingUrl } }),
+  refundAndCancelOrder: (id: string, refundReference: string, refundAmount: number, reason?: string) => apiRequest<ApiResult<{ order: AdminOrder }>>(`/admin/orders/${encodeURIComponent(id)}/refund-and-cancel`, { method: "PATCH", body: { confirmRefundProcessed: true, refundReference, refundAmount, reason } }),
   markCodPaid: (id: string) => apiRequest<ApiResult<{ order: AdminOrder }>>(`/admin/orders/${encodeURIComponent(id)}/cod-collection`, { method: "PATCH", body: { confirmCollection: true } }),
   upiSubmissions: (status: "pending" | "approved" | "rejected") => apiRequest<ApiResult<{ submissions: AdminUpiSubmission[] }>>(`/admin/upi-submissions?status=${status}`),
   reviewUpiSubmission: (id: string, decision: "approve" | "reject", rejectionReason?: string) => apiRequest<ApiResult<{ submission: AdminUpiSubmission }>>(`/admin/upi-submissions/${encodeURIComponent(id)}/review`, { method: "PATCH", body: { decision, rejectionReason } }),
