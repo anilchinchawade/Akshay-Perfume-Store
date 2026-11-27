@@ -8,7 +8,11 @@ type ProductDraft = {
   concentration: "EDT" | "EDP" | "Parfum" | "Cologne";
   scentFamily: string[]; notes: { top: string[]; middle: string[]; base: string[] };
   season: string[]; occasion: string[]; longevity: string; sillage: string;
-  variants: { id: string; size: number; unit: "ml"; price: number; compareAtPrice?: number; stock: number; sku: string }[];
+  variants: {
+    id: string; size: number; unit: "ml"; price: number; compareAtPrice?: number;
+    salePrice?: number; saleStartsAt?: string; saleEndsAt?: string;
+    stock: number; sku: string;
+  }[];
   images: { url: string; alt: string }[];
   isNew: boolean; isBestseller: boolean; isFeatured: boolean; isDiscoverySet: boolean;
   authenticityGuaranteed: boolean; batchInformation: string; isActive: boolean;
@@ -24,6 +28,14 @@ const emptyDraft = (): ProductDraft => ({
   isDiscoverySet: false, authenticityGuaranteed: true, batchInformation: "", isActive: true
 });
 
+const toDateTimeLocal = (value?: string) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+};
+const toIsoDate = (value?: string) => value ? new Date(value).toISOString() : undefined;
 const splitList = (value: string) => value.split(",").map(item => item.trim()).filter(Boolean);
 const slugify = (value: string) => value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
@@ -64,6 +76,11 @@ export function AdminProductsPage() {
   ...draft,
   id: editing ? draft.id : (draft.id || `sns-${slugify(draft.name)}`),
   slug: slugify(draft.slug),
+  variants: draft.variants.map(variant => ({
+    ...variant,
+    saleStartsAt: toIsoDate(variant.saleStartsAt),
+    saleEndsAt: toIsoDate(variant.saleEndsAt),
+  })),
 };
       return adminService.saveProduct(payload as unknown as Record<string, unknown>, editing || undefined);
     },
@@ -86,7 +103,16 @@ setSlugManuallyEdited(false);
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "products"] })
   });
 
-  const startingPrice = useMemo(() => Math.min(...draft.variants.map(variant => variant.price || 0)), [draft.variants]);
+  const startingPrice = useMemo(() => Math.min(...draft.variants.map(variant => {
+    const now = Date.now();
+    const starts = variant.saleStartsAt ? new Date(variant.saleStartsAt).getTime() : null;
+    const ends = variant.saleEndsAt ? new Date(variant.saleEndsAt).getTime() : null;
+    const active = variant.salePrice != null && variant.salePrice >= 0 &&
+      variant.salePrice < variant.price && (starts === null || starts <= now) &&
+      (ends === null || ends >= now);
+    // return active ? variant.salePrice : variant.price;
+    return active ? Number(variant.salePrice) : Number(variant.price);
+  })), [draft.variants]);
   function update<K extends keyof ProductDraft>(key: K, value: ProductDraft[K]) {
     setDraft(current => ({ ...current, [key]: value }));
   }
@@ -163,6 +189,16 @@ setSlugManuallyEdited(false);
   );
   return;
 }
+    for (const variant of draft.variants) {
+      if (variant.salePrice != null && (!Number.isFinite(variant.salePrice) || variant.salePrice < 0 || variant.salePrice >= variant.price)) {
+        alert(`Sale price for ${variant.size} ml must be a valid amount below its regular price.`);
+        return;
+      }
+      if (variant.saleStartsAt && variant.saleEndsAt && new Date(variant.saleStartsAt) >= new Date(variant.saleEndsAt)) {
+        alert(`Sale end time for ${variant.size} ml must be later than its start time.`);
+        return;
+      }
+    }
     save.mutate();
   }
 
@@ -258,13 +294,44 @@ setSlugManuallyEdited(false);
 
               <div>
                 <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold">Size, price and inventory</h3><button type="button" onClick={() => update("variants", [...draft.variants, { id: `${50 + draft.variants.length * 10}ml`, size: 50 + draft.variants.length * 10, unit: "ml", price: 1499, stock: 0, sku: `SNS-${Date.now()}` }])} className="text-sm text-[#956d37] underline">Add size variant</button></div>
-                <div className="space-y-3">{draft.variants.map((variant, index) => <div key={`${variant.id}-${index}`} className="grid gap-3 rounded-lg border border-stone-200 p-3 sm:grid-cols-5">
-                  <label className={labelClass}>Size (ml)<input type="number" min="1" className={inputClass} value={variant.size} onChange={e => update("variants", draft.variants.map((item, i) => i === index ? { ...item, size: Number(e.target.value), id: `${e.target.value}ml` } : item))} /></label>
-                  <label className={labelClass}>Price (₹)<input type="number" min="0" className={inputClass} value={variant.price} onChange={e => update("variants", draft.variants.map((item, i) => i === index ? { ...item, price: Number(e.target.value) } : item))} /></label>
-                  <label className={labelClass}>Compare at (₹)<input type="number" min="0" className={inputClass} value={variant.compareAtPrice ?? ""} onChange={e => update("variants", draft.variants.map((item, i) => i === index ? { ...item, compareAtPrice: e.target.value ? Number(e.target.value) : undefined } : item))} /></label>
-                  <label className={labelClass}>Stock<input type="number" min="0" className={inputClass} value={variant.stock} onChange={e => update("variants", draft.variants.map((item, i) => i === index ? { ...item, stock: Number(e.target.value) } : item))} /></label>
-                  <div className="flex items-end justify-between gap-2"><label className={`${labelClass} flex-1`}>SKU<input className={inputClass} value={variant.sku} onChange={e => update("variants", draft.variants.map((item, i) => i === index ? { ...item, sku: e.target.value } : item))} /></label><button type="button" disabled={draft.variants.length === 1} onClick={() => update("variants", draft.variants.filter((_, i) => i !== index))} className="mb-2 text-xs text-red-600 disabled:opacity-30">Remove</button></div>
-                </div>)}</div>
+                <div className="space-y-4">{draft.variants.map((variant, index) => {
+                  const updateVariant = (changes: Partial<ProductDraft["variants"][number]>) =>
+                    update("variants", draft.variants.map((item, i) => i === index ? { ...item, ...changes } : item));
+                  return <div key={`${variant.id}-${index}`} className="rounded-lg border border-stone-200 p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h4 className="font-semibold text-stone-800">{variant.size} ml variant</h4>
+                      <button type="button" disabled={draft.variants.length === 1} onClick={() => update("variants", draft.variants.filter((_, i) => i !== index))} className="text-xs text-red-600 underline disabled:opacity-30">Remove variant</button>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                      <label className={labelClass}>Size (ml)<input type="number" min="1" className={inputClass} value={variant.size} onChange={e => updateVariant({ size: Number(e.target.value), id: `${e.target.value}ml` })} /></label>
+                      <label className={labelClass}>Regular price (₹)<input type="number" min="0" className={inputClass} value={variant.price} onChange={e => updateVariant({ price: Number(e.target.value) })} /></label>
+                      <label className={labelClass}>Compare at (₹)<input type="number" min="0" className={inputClass} value={variant.compareAtPrice ?? ""} onChange={e => updateVariant({ compareAtPrice: e.target.value ? Number(e.target.value) : undefined })} /></label>
+                      <label className={labelClass}>Stock<input type="number" min="0" className={inputClass} value={variant.stock} onChange={e => updateVariant({ stock: Number(e.target.value) })} /></label>
+                      <label className={labelClass}>SKU<input className={inputClass} value={variant.sku} onChange={e => updateVariant({ sku: e.target.value })} /></label>
+                    </div>
+                    <div className="mt-4 rounded-lg bg-[#f8f5ef] p-3">
+                      <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#8c6634]">Scheduled sale (optional)</p>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <label className={labelClass}>Sale price (₹)
+                          <input type="number" min="0" max={Math.max(0, variant.price - 0.01)} step="0.01" className={inputClass}
+                            value={variant.salePrice ?? ""}
+                            onChange={e => updateVariant({ salePrice: e.target.value === "" ? undefined : Number(e.target.value) })} />
+                        </label>
+                        <label className={labelClass}>Sale starts
+                          <input type="datetime-local" className={inputClass} value={toDateTimeLocal(variant.saleStartsAt)}
+                            onChange={e => updateVariant({ saleStartsAt: e.target.value || undefined })} />
+                        </label>
+                        <label className={labelClass}>Sale ends
+                          <input type="datetime-local" className={inputClass} value={toDateTimeLocal(variant.saleEndsAt)}
+                            onChange={e => updateVariant({ saleEndsAt: e.target.value || undefined })} />
+                        </label>
+                      </div>
+                      <p className="mt-2 text-xs text-stone-500">Leave sale price empty to disable the sale. Dates use your computer's local time; the backend stores them as timestamps.</p>
+                      {variant.salePrice != null && variant.salePrice >= variant.price && <p className="mt-2 text-xs text-red-600">Sale price must be lower than the regular price (₹{variant.price}).</p>}
+                      {variant.saleStartsAt && variant.saleEndsAt && new Date(variant.saleStartsAt) >= new Date(variant.saleEndsAt) && <p className="mt-2 text-xs text-red-600">Sale end must be later than sale start.</p>}
+                    </div>
+                  </div>;
+                })}</div>
               </div>
 
               <div>

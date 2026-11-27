@@ -5,7 +5,41 @@ export interface AdminProduct extends Product { _id: string; isActive: boolean; 
 export type CollectionMode = "manual" | "automatic" | "hybrid";
 export interface AdminCollectionRule { flag?: "isNew" | "isBestseller" | "isFeatured" | "isDiscoverySet"; category?: string; brand?: string; gender?: "men" | "women" | "unisex"; }
 export interface AdminCollection { _id: string; title: string; slug: string; description: string; bannerImage: string; mode: CollectionMode; rule: AdminCollectionRule; productIds: string[]; isActive: boolean; sortOrder: number; }
-export interface AdminOrder { _id: string; orderNumber: string; total: number; status: string; paymentStatus: string; trackingNumber?: string; createdAt: string; userId?: { fullName?: string; email?: string }; }
+export interface AdminOrder {
+  _id: string;
+  orderNumber: string;
+  total: number;
+  status: string;
+  paymentMethod: "upi_manual" | "cod" | "razorpay";
+  paymentStatus: string;
+  trackingNumber?: string;
+  createdAt: string;
+  paidAt?: string;
+  codCollection?: { collectedAt?: string; collectedBy?: string; amount?: number };
+  userId?: { fullName?: string; email?: string };
+}
+export interface AdminUpiSubmission {
+  _id: string;
+  orderId: string | {
+    _id: string;
+    total: number;
+    paymentStatus: string;
+    status: string;
+    reservationExpiresAt?: string;
+    inventoryStatus: string;
+    paymentReconciliationStatus?: "not_required" | "required" | "resolved";
+    paymentReconciliationReason?: string;
+    items?: { productName: string; size?: string; quantity: number; unitPrice: number }[];
+  };
+  orderNumber: string;
+  userId?: { fullName?: string; email?: string; phone?: string };
+  utr: string;
+  screenshotUrl?: string;
+  status: "pending" | "approved" | "rejected";
+  rejectionReason?: string;
+  createdAt: string;
+  reviewedAt?: string;
+}
 export interface AdminReview { _id: string; rating: number; title: string; comment: string; status: string; createdAt: string; userId?: { fullName?: string; email?: string }; productId?: { name?: string; brand?: string }; }
 export interface AdminCustomer { _id: string; fullName: string; email: string; phone?: string; isActive: boolean; createdAt: string; }
 export interface DashboardStats { products: number; orders: number; customers: number; revenue: number; pendingReviews: number; recentOrders: AdminOrder[]; }
@@ -23,6 +57,9 @@ export const adminService = {
   cloudinarySignature: () => apiRequest<ApiResult<CloudinarySignature>>("/admin/uploads/signature", { method: "POST" }),
   orders: () => apiRequest<ApiResult<{ orders: AdminOrder[] }>>("/admin/orders"),
   updateOrder: (id: string, status: string, trackingNumber: string) => apiRequest<ApiResult<{ order: AdminOrder }>>(`/admin/orders/${id}/status`, { method: "PATCH", body: { status, trackingNumber } }),
+  markCodPaid: (id: string) => apiRequest<ApiResult<{ order: AdminOrder }>>(`/admin/orders/${encodeURIComponent(id)}/cod-collection`, { method: "PATCH", body: { confirmCollection: true } }),
+  upiSubmissions: (status: "pending" | "approved" | "rejected") => apiRequest<ApiResult<{ submissions: AdminUpiSubmission[] }>>(`/admin/upi-submissions?status=${status}`),
+  reviewUpiSubmission: (id: string, decision: "approve" | "reject", rejectionReason?: string) => apiRequest<ApiResult<{ submission: AdminUpiSubmission }>>(`/admin/upi-submissions/${encodeURIComponent(id)}/review`, { method: "PATCH", body: { decision, rejectionReason } }),
   reviews: (status = "pending") => apiRequest<ApiResult<{ reviews: AdminReview[] }>>(`/admin/reviews?status=${status}`),
   moderateReview: (id: string, status: "approved" | "rejected") => apiRequest<ApiResult<{ review: AdminReview }>>(`/admin/reviews/${id}`, { method: "PATCH", body: { status } }),
   customers: (search = "") => apiRequest<ApiResult<{ customers: AdminCustomer[] }>>(`/admin/customers?search=${encodeURIComponent(search)}`)

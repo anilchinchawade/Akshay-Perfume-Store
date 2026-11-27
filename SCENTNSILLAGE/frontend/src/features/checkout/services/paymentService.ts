@@ -1,13 +1,31 @@
-
 import { apiRequest } from "@/services/apiClient";
-export interface RazorpayOrderResponse { success:boolean; data:{orderId:string;amount:number;currency:string;keyId:string;localOrderId:string;orderNumber:string}; }
-export interface VerifyPaymentPayload { razorpay_order_id:string;razorpay_payment_id:string;razorpay_signature:string; }
-export interface VerifyPaymentResponse { success:boolean;data:{verified:boolean;paymentId:string;orderNumber:string;orderId:string;total:number}; }
+
 export interface CheckoutPayload {
- items:{productId:string;variantId:string;quantity:number}[];
- shippingAddress:{fullName:string;email:string;phone:string;address:string;city:string;state:string;pincode:string};
+  items: { productId: string; variantId: string; quantity: number }[];
+  shippingAddress: {
+    fullName: string; email: string; phone: string; address: string;
+    city: string; state: string; pincode: string;
+  };
 }
-export const paymentService={
- createOrder:(payload:CheckoutPayload)=>apiRequest<RazorpayOrderResponse>("/payments/razorpay/order",{method:"POST",body:payload}),
- verify:(payload:VerifyPaymentPayload)=>apiRequest<VerifyPaymentResponse>("/payments/razorpay/verify",{method:"POST",body:payload})
+export interface PaymentMethodsResponse {
+  success: boolean;
+  data: {
+    upi: { enabled: boolean; qrImageUrl: string; upiId: string; businessName: string; instructions: string };
+    cod: { enabled: boolean; maxOrderAmount: number };
+    razorpay: { enabled: boolean };
+  };
+}
+export interface ManualOrderResponse {
+  success: boolean;
+  data: { orderId: string; orderNumber: string; amount: number; currency: string; paymentMethod: "upi_manual" | "cod"; paymentStatus: string; reservationExpiresAt?: string };
+}
+export interface UpiSubmissionResponse {
+  success: boolean;
+  data: { submissionId: string; orderNumber: string; verificationStatus: "pending" };
+}
+export const paymentService = {
+  methods: () => apiRequest<PaymentMethodsResponse>("/payments/methods"),
+  createUpiOrder: (payload: CheckoutPayload) => apiRequest<ManualOrderResponse>("/payments/upi/order", { method: "POST", body: payload }),
+  submitUpi: (orderId: string, payload: { utr: string; screenshotUrl?: string }) => apiRequest<UpiSubmissionResponse>(`/payments/upi/${encodeURIComponent(orderId)}/submit`, { method: "POST", body: payload }),
+  createCodOrder: (payload: CheckoutPayload) => apiRequest<ManualOrderResponse>("/payments/cod/order", { method: "POST", body: payload }),
 };

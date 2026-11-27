@@ -9,6 +9,17 @@ const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$
 
 type SortSpec = Record<string, 1 | -1>;
 
+function withEffectivePricing(product: any) {
+  const now = new Date();
+  return { ...product, variants: (product.variants ?? []).map((variant: any) => {
+    const starts = variant.saleStartsAt ? new Date(variant.saleStartsAt) : null;
+    const ends = variant.saleEndsAt ? new Date(variant.saleEndsAt) : null;
+    const onSale = variant.salePrice != null && Number(variant.salePrice) >= 0 && (!starts || starts <= now) && (!ends || ends >= now) && Number(variant.salePrice) < Number(variant.price);
+    const effectivePrice = onSale ? Number(variant.salePrice) : Number(variant.price);
+    return { ...variant, effectivePrice, isOnSale: onSale, discountPercent: onSale && variant.price > 0 ? Math.round((1 - effectivePrice / Number(variant.price)) * 100) : 0, availability: variant.stock > 0 ? "in-stock" : "out-of-stock" };
+  }) };
+}
+
 productsRouter.get("/", asyncHandler(async (req, res) => {
   const q = String(req.query.search ?? "").trim();
   const filter: Record<string, any> = { isActive: true };
@@ -42,12 +53,12 @@ productsRouter.get("/", asyncHandler(async (req, res) => {
     Product.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
     Product.countDocuments(filter),
   ]);
-  res.json({ success: true, data: { items, total, page, limit, totalPages: Math.ceil(total / limit) } });
+  res.json({ success: true, data: { items: items.map(withEffectivePricing), total, page, limit, totalPages: Math.ceil(total / limit) } });
 }));
 
 productsRouter.get("/featured", asyncHandler(async (_req, res) => {
   const items = await Product.find({ isActive: true, isFeatured: true }).sort({ popularity: -1 }).limit(8).lean();
-  res.json({ success: true, data: { items } });
+  res.json({ success: true, data: { items: items.map(withEffectivePricing) } });
 }));
 
 // Phase 9.2 automatic collections.
@@ -64,7 +75,7 @@ productsRouter.get("/collections/:collection", asyncHandler(async (req, res) => 
     Product.find(filter).sort(collectionSort).skip((page - 1) * limit).limit(limit).lean(),
     Product.countDocuments(filter),
   ]);
-  res.json({ success: true, data: { items, total, page, limit, totalPages: Math.ceil(total / limit) } });
+  res.json({ success: true, data: { items: items.map(withEffectivePricing), total, page, limit, totalPages: Math.ceil(total / limit) } });
 }));
 
 productsRouter.get("/collections/category/:category", asyncHandler(async (req, res) => {
@@ -75,7 +86,7 @@ productsRouter.get("/collections/category/:category", asyncHandler(async (req, r
     Product.find(filter).sort({ popularity: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
     Product.countDocuments(filter),
   ]);
-  res.json({ success: true, data: { items, total, page, limit, totalPages: Math.ceil(total / limit) } });
+  res.json({ success: true, data: { items: items.map(withEffectivePricing), total, page, limit, totalPages: Math.ceil(total / limit) } });
 }));
 
 // Resolve manual product order and optional automatic rule results.
@@ -112,7 +123,7 @@ productsRouter.get("/custom-collections", asyncHandler(async (_req, res) => {
     slug: collection.slug,
     description: collection.description,
     bannerImage: collection.bannerImage,
-    products: await resolveCollectionProducts(collection, 8),
+    products: (await resolveCollectionProducts(collection, 8)).map(withEffectivePricing),
   })));
   res.json({ success: true, data: { collections: results } });
 }));
@@ -131,14 +142,14 @@ productsRouter.get("/custom-collections/:slug", asyncHandler(async (req, res) =>
   isActive: true,
 }).lean().exec()) as PublicCollection | null;
   if (!collection) return res.status(404).json({ success: false, message: "Collection not found." });
-  const products = await resolveCollectionProducts(collection, 48);
+  const products = (await resolveCollectionProducts(collection, 48)).map(withEffectivePricing);
   res.json({ success: true, data: { collection: { title: collection.title, slug: collection.slug, description: collection.description, bannerImage: collection.bannerImage, products } } });
 }));
 
 productsRouter.get("/slug/:slug", asyncHandler(async (req, res) => {
   const product = await Product.findOne({ slug: req.params.slug, isActive: true }).lean();
   if (!product) return res.status(404).json({ success: false, message: "Fragrance not found." });
-  res.json({ success: true, data: { product } });
+  res.json({ success: true, data: { product: withEffectivePricing(product) } });
 }));
 
 productsRouter.get("/:slug/reviews", asyncHandler(async (req, res) => {
@@ -157,5 +168,5 @@ productsRouter.get("/:slug/reviews", asyncHandler(async (req, res) => {
 productsRouter.get("/:slug", asyncHandler(async (req, res) => {
   const product = await Product.findOne({ slug: req.params.slug, isActive: true }).lean();
   if (!product) return res.status(404).json({ success: false, message: "Fragrance not found." });
-  res.json({ success: true, data: { product } });
+  res.json({ success: true, data: { product: withEffectivePricing(product) } });
 }));

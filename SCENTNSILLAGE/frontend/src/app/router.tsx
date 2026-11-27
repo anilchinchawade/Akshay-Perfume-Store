@@ -24,6 +24,7 @@ import { AdminDashboardPage } from "@/features/admin/pages/AdminDashboardPage";
 import { AdminProductsPage } from "@/features/admin/pages/AdminProductsPage";
 import { AdminCollectionsPage } from "@/features/admin/pages/AdminCollectionsPage";
 import { AdminOrdersPage } from "@/features/admin/pages/AdminOrdersPage";
+import { AdminUpiPaymentsPage } from "@/features/admin/pages/AdminUpiPaymentsPage";
 import { AdminReviewsPage } from "@/features/admin/pages/AdminReviewsPage";
 import { AdminCustomersPage } from "@/features/admin/pages/AdminCustomersPage";
 
@@ -55,6 +56,7 @@ export const router = createBrowserRouter([
         { path: "products", element: <AdminProductsPage /> },
         { path: "collections", element: <AdminCollectionsPage /> },
         { path: "orders", element: <AdminOrdersPage /> },
+        { path: "upi-payments", element: <AdminUpiPaymentsPage /> },
         { path: "reviews", element: <AdminReviewsPage /> },
         { path: "customers", element: <AdminCustomersPage /> }
       ] }] },

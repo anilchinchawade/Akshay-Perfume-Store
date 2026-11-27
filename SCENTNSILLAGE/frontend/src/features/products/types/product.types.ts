@@ -8,6 +8,15 @@ export interface ProductVariant {
   unit: "ml";
   price: number;
   compareAtPrice?: number;
+  /** Scheduled promotional price configured by an administrator. */
+  salePrice?: number;
+  saleStartsAt?: string;
+  saleEndsAt?: string;
+  /** Server-calculated storefront pricing fields. */
+  effectivePrice?: number;
+  isOnSale?: boolean;
+  discountPercent?: number;
+  availability?: "in-stock" | "out-of-stock";
   stock: number;
   sku: string;
 }

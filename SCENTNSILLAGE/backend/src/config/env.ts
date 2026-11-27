@@ -11,6 +11,7 @@ const schema = z.object({
   ACCESS_TOKEN_TTL: z.string().default("15m"),
   REFRESH_TOKEN_DAYS: z.coerce.number().int().positive().default(30),
   COOKIE_SECURE: z.string().default("false").transform(v => v === "true"),
+  ENABLE_RAZORPAY: z.string().default("false").transform(v => v === "true"),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
