@@ -41,7 +41,7 @@ export async function processExpiredReservations(): Promise<void> {
           await releaseOrderInventory(item._id);
           await Order.updateOne(
             { _id: item._id, paymentStatus: "pending", inventoryStatus: "released" },
-            { $set: { status: "cancelled", paymentReconciliationStatus: "resolved", paymentReconciliationReason: "COD reservation expired before dispatch." } },
+            { $set: { status: "cancelled", paymentReconciliationStatus: "resolved", paymentReconciliationReason: "COD reservation expired before dispatch." }, $push: { statusHistory: { status: "cancelled", note: "COD reservation expired before dispatch", changedAt: new Date() } } },
           );
         }
       } catch (error) {

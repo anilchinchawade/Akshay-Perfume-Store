@@ -10,6 +10,7 @@ import { PaymentSettings } from "../models/PaymentSettings.js";
 import { ManualPaymentSubmission } from "../models/ManualPaymentSubmission.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { reserveOrderInventory, releaseOrderInventory } from "../utils/inventory.js";
+import { createCustomerOrderNotification } from "../utils/customerNotifications.js";
 
 export const paymentsRouter = Router();
 const checkoutSchema = z.object({
@@ -74,13 +75,14 @@ async function buildManualOrder(input: z.infer<typeof checkoutSchema>, userId: s
   }
   const orderNumber = `SNS-${Date.now().toString().slice(-8)}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
   const minutes = settings?.reservationMinutes ?? 30;
-  const order = await Order.create({ orderNumber, userId, items: orderItems, shippingAddress: input.shippingAddress, subtotal, shippingFee, total, paymentMethod, paymentStatus: "pending", status: "pending", inventoryStatus: "not_reserved", reservationExpiresAt: new Date(Date.now() + minutes * 60_000), paymentDetails: { verificationStatus: "not_submitted" } });
+  const order = await Order.create({ orderNumber, userId, items: orderItems, shippingAddress: input.shippingAddress, subtotal, shippingFee, total, paymentMethod, paymentStatus: "pending", status: "pending", statusHistory: [{ status: "pending", note: "Order placed", changedAt: new Date() }], inventoryStatus: "not_reserved", reservationExpiresAt: new Date(Date.now() + minutes * 60_000), paymentDetails: { verificationStatus: "not_submitted" } });
   try {
     await reserveOrderInventory(order);
+    await createCustomerOrderNotification({ userId, orderId: order._id, orderNumber: order.orderNumber, type: "order_received" });
     return order;
   } catch (error) {
     const latest = await Order.findById(order._id);
-    if (latest?.inventoryStatus === "released") await Order.updateOne({ _id: order._id }, { $set: { status: "cancelled", paymentStatus: "failed" } });
+    if (latest?.inventoryStatus === "released") await Order.updateOne({ _id: order._id }, { $set: { status: "cancelled", paymentStatus: "failed" }, $push: { statusHistory: { status: "cancelled", note: "Inventory reservation could not be completed", changedAt: new Date() } } });
     throw error;
   }
 }
@@ -160,7 +162,7 @@ paymentsRouter.post("/razorpay/order", requireAuth, asyncHandler(async (req, res
   const shippingFee = subtotal >= 2500 ? 0 : 99;
   const total = subtotal + shippingFee;
   const orderNumber = `SNS-${Date.now().toString().slice(-8)}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
-  const localOrder = await Order.create({ orderNumber, userId: req.auth!.userId, items: orderItems, shippingAddress: input.shippingAddress, subtotal, shippingFee, total, paymentStatus: "pending", status: "pending", inventoryStatus: "not_reserved" });
+  const localOrder = await Order.create({ orderNumber, userId: req.auth!.userId, items: orderItems, shippingAddress: input.shippingAddress, subtotal, shippingFee, total, paymentStatus: "pending", status: "pending", statusHistory: [{ status: "pending", note: "Order placed", changedAt: new Date() }], inventoryStatus: "not_reserved" });
 
   try {
     await reserveOrderInventory(localOrder);
@@ -169,6 +171,7 @@ paymentsRouter.post("/razorpay/order", requireAuth, asyncHandler(async (req, res
     localOrder.razorpayOrderId = rpOrder.id;
     localOrder.inventoryStatus = "reserved";
     await localOrder.save();
+    await createCustomerOrderNotification({ userId: req.auth!.userId, orderId: localOrder._id, orderNumber: localOrder.orderNumber, type: "order_received" });
     return res.status(201).json({ success: true, data: { orderId: rpOrder.id, amount: rpOrder.amount, currency: rpOrder.currency, keyId: env.RAZORPAY_KEY_ID, localOrderId: String(localOrder._id), orderNumber } });
   } catch (error) {
     // If stock was fully reserved but Razorpay order creation failed, compensate it.
@@ -176,7 +179,7 @@ paymentsRouter.post("/razorpay/order", requireAuth, asyncHandler(async (req, res
     if (current?.inventoryStatus === "reserved") await releaseOrderInventory(current._id);
     const afterCompensation = await Order.findById(localOrder._id);
     if (afterCompensation?.inventoryStatus === "released") {
-      await Order.updateOne({ _id: afterCompensation._id }, { $set: { status: "cancelled", paymentStatus: "failed" } });
+      await Order.updateOne({ _id: afterCompensation._id }, { $set: { status: "cancelled", paymentStatus: "failed" }, $push: { statusHistory: { status: "cancelled", note: "Payment order could not be created", changedAt: new Date() } } });
     }
     throw error;
   }
@@ -197,12 +200,14 @@ paymentsRouter.post("/razorpay/verify", requireAuth, asyncHandler(async (req, re
     if (order.inventoryStatus !== "reserved") return res.status(409).json({ success: false, message: "Inventory reservation is not active. Please contact support before retrying payment verification." });
     const paidOrder = await Order.findOneAndUpdate(
       { _id: order._id, paymentStatus: "pending", inventoryStatus: "reserved" },
-      { $set: { paymentStatus: "paid", status: "confirmed", inventoryStatus: "committed", razorpayPaymentId: input.razorpay_payment_id, paidAt: new Date() } },
+      { $set: { paymentStatus: "paid", status: "confirmed", inventoryStatus: "committed", razorpayPaymentId: input.razorpay_payment_id, paidAt: new Date() }, $push: { statusHistory: { status: "confirmed", note: "Payment verified", changedAt: new Date() } } },
       { new: true },
     );
     if (!paidOrder) {
       const latest = await Order.findById(order._id);
       if (latest?.paymentStatus !== "paid") return res.status(409).json({ success: false, message: "Order payment state changed. Please contact support." });
+    } else {
+      await createCustomerOrderNotification({ userId: paidOrder.userId, orderId: paidOrder._id, orderNumber: paidOrder.orderNumber, type: "order_confirmed" });
     }
   }
   const latestOrder = await Order.findById(order._id);

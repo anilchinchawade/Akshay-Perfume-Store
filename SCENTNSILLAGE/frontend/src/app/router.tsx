@@ -16,6 +16,8 @@ const LoginPage = lazy(() => import("@/features/auth/pages/LoginPage").then(modu
 const RegisterPage = lazy(() => import("@/features/auth/pages/RegisterPage").then(module => ({ default: module.RegisterPage })));
 const AccountPage = lazy(() => import("@/features/account/pages/AccountPage").then(module => ({ default: module.AccountPage })));
 const OrdersPage = lazy(() => import("@/features/account/pages/OrdersPage").then(module => ({ default: module.OrdersPage })));
+const NotificationsPage = lazy(() => import("@/features/account/pages/NotificationsPage").then(module => ({ default: module.NotificationsPage })));
+const OrderDetailPage = lazy(() => import("@/features/account/pages/OrderDetailPage").then(module => ({ default: module.OrderDetailPage })));
 const MyReviewsPage = lazy(() => import("@/features/reviews/pages/MyReviewsPage").then(module => ({ default: module.MyReviewsPage })));
 import { ProtectedRoute } from "@/features/auth/components/ProtectedRoute";
 import { AdminRoute } from "@/features/admin/components/AdminRoute";
@@ -49,7 +51,9 @@ export const router = createBrowserRouter([
       { path: "/login", element: <Suspense fallback={<RouteLoader />}><LoginPage /></Suspense> },
       { path: "/register", element: <Suspense fallback={<RouteLoader />}><RegisterPage /></Suspense> },
       { path: "/account", element: <ProtectedRoute><Suspense fallback={<RouteLoader />}><AccountPage /></Suspense></ProtectedRoute> },
+      { path: "/account/notifications", element: <ProtectedRoute><Suspense fallback={<RouteLoader />}><NotificationsPage /></Suspense></ProtectedRoute> },
       { path: "/account/orders", element: <ProtectedRoute><Suspense fallback={<RouteLoader />}><OrdersPage /></Suspense></ProtectedRoute> },
+      { path: "/account/orders/:id", element: <ProtectedRoute><Suspense fallback={<RouteLoader />}><OrderDetailPage /></Suspense></ProtectedRoute> },
       { path: "/account/reviews", element: <ProtectedRoute><Suspense fallback={<RouteLoader />}><MyReviewsPage /></Suspense></ProtectedRoute> },
       { path: "/admin", element: <AdminRoute />, children: [{ element: <AdminLayout />, children: [
         { index: true, element: <AdminDashboardPage /> },

@@ -7,10 +7,10 @@ const statuses = ["confirmed", "processing", "shipped", "delivered", "cancelled"
 export function AdminOrdersPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin", "orders"], queryFn: adminService.orders });
-  const [values, setValues] = useState<Record<string, { status: string; tracking: string }>>({});
+  const [values, setValues] = useState<Record<string, { status: string; tracking: string; courier: string; trackingUrl: string }>>({});
 
   const m = useMutation({
-    mutationFn: ({ id, status, tracking }: { id: string; status: string; tracking: string }) => adminService.updateOrder(id, status, tracking),
+    mutationFn: ({ id, status, tracking, courier, trackingUrl }: { id: string; status: string; tracking: string; courier: string; trackingUrl: string }) => adminService.updateOrder(id, status, tracking, courier, trackingUrl),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "orders"] }),
   });
   const codMutation = useMutation({
@@ -25,12 +25,12 @@ export function AdminOrdersPage() {
         <thead className="bg-stone-50 text-xs uppercase text-stone-500">
           <tr>
             <th className="p-4">Order</th><th>Customer</th><th>Total</th><th>Payment</th>
-            <th>Update status</th><th>Tracking number</th><th>COD collection</th><th></th>
+            <th>Shipment / status</th><th>COD collection</th><th></th>
           </tr>
         </thead>
         <tbody>
           {q.data?.data.orders.map(o => {
-            const v = values[o._id] || { status: o.status, tracking: o.trackingNumber || "" };
+            const v = values[o._id] || { status: o.status, tracking: o.trackingNumber || "", courier: o.shipment?.courierName || "", trackingUrl: o.shipment?.trackingUrl || "" };
             const canCollectCod = o.paymentMethod === "cod" && o.status === "delivered" && o.paymentStatus === "pending";
             return <tr key={o._id} className="border-t align-top">
               <td className="p-4"><b>{o.orderNumber}</b><p className="text-xs text-stone-400">{new Date(o.createdAt).toLocaleDateString("en-IN")}</p></td>
@@ -41,12 +41,18 @@ export function AdminOrdersPage() {
                 <p className={`text-xs capitalize ${o.paymentStatus === "paid" ? "text-green-700" : "text-amber-700"}`}>{o.paymentStatus}</p>
                 {o.codCollection?.collectedAt && <p className="mt-1 text-xs text-stone-500">Collected {new Date(o.codCollection.collectedAt).toLocaleString("en-IN")}</p>}
               </td>
-              <td>
-                <select value={v.status} onChange={e => setValues(state => ({ ...state, [o._id]: { ...v, status: e.target.value } }))} className="rounded border p-2">
-                  {["pending", ...statuses].map(status => <option key={status} value={status}>{status}</option>)}
-                </select>
+              <td className="min-w-[290px] p-3">
+                <div className="space-y-2">
+                  <select value={v.status} onChange={e => setValues(state => ({ ...state, [o._id]: { ...v, status: e.target.value } }))} className="w-full rounded border p-2">
+                    {["pending", ...statuses].map(status => <option key={status} value={status}>{status}</option>)}
+                  </select>
+                  <input value={v.courier} onChange={e => setValues(state => ({ ...state, [o._id]: { ...v, courier: e.target.value } }))} className="w-full rounded border p-2" placeholder="Courier / delivery partner" />
+                  <input value={v.tracking} onChange={e => setValues(state => ({ ...state, [o._id]: { ...v, tracking: e.target.value } }))} className="w-full rounded border p-2" placeholder="Tracking / AWB number" />
+                  <input value={v.trackingUrl} onChange={e => setValues(state => ({ ...state, [o._id]: { ...v, trackingUrl: e.target.value } }))} className="w-full rounded border p-2" placeholder="Tracking URL (https://...)" />
+                  {o.shipment?.shippedAt && <p className="text-xs text-stone-500">Dispatched {new Date(o.shipment.shippedAt).toLocaleString("en-IN")}</p>}
+                  {o.shipment?.deliveredAt && <p className="text-xs text-stone-500">Delivered {new Date(o.shipment.deliveredAt).toLocaleString("en-IN")}</p>}
+                </div>
               </td>
-              <td><input value={v.tracking} onChange={e => setValues(state => ({ ...state, [o._id]: { ...v, tracking: e.target.value } }))} className="w-36 rounded border p-2" placeholder="Optional" /></td>
               <td>
                 {canCollectCod ? <button
                   disabled={codMutation.isPending}
@@ -57,7 +63,7 @@ export function AdminOrdersPage() {
                   className="rounded bg-green-700 px-3 py-2 text-xs text-white disabled:opacity-50"
                 >Mark COD as Paid</button> : o.paymentMethod === "cod" && o.paymentStatus === "pending" ? <span className="text-xs text-stone-500">Available after Delivered</span> : <span className="text-xs text-stone-400">—</span>}
               </td>
-              <td><button disabled={m.isPending} onClick={() => m.mutate({ id: o._id, status: v.status, tracking: v.tracking })} className="rounded bg-[#242321] px-3 py-2 text-xs text-white disabled:opacity-50">Save</button></td>
+              <td><button disabled={m.isPending} onClick={() => m.mutate({ id: o._id, status: v.status, tracking: v.tracking, courier: v.courier, trackingUrl: v.trackingUrl })} className="rounded bg-[#242321] px-3 py-2 text-xs text-white disabled:opacity-50">Save</button></td>
             </tr>;
           })}
         </tbody>

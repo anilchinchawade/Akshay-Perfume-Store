@@ -1,8 +1,10 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { z } from "zod";
 import { User } from "../models/User.js";
 import { Order } from "../models/Order.js";
 import { Review } from "../models/Review.js";
+import { Notification } from "../models/Notification.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { requireAuth } from "../middleware/auth.js";
 export const usersRouter = Router();
@@ -53,6 +55,101 @@ usersRouter.get("/me/orders", asyncHandler(async (req, res) => {
             }))
         }
     });
+}));
+
+
+// Customer order detail is strictly owner-scoped; an order ID cannot be used to
+// inspect another customer's address, payment references, or order contents.
+usersRouter.get("/me/orders/:id", asyncHandler(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(404).json({ success: false, message: "Order not found." });
+    }
+    // Order is currently exported from a dynamically registered Mongoose model.
+    // Its inferred lean() overload can become a document-or-array union in
+    // TypeScript, so narrow the result to the single-document shape returned
+    // by findOne() before reading customer order fields.
+    type CustomerOrderDetail = {
+        _id: mongoose.Types.ObjectId;
+        orderNumber: string;
+        createdAt: Date;
+        updatedAt: Date;
+        status: string;
+        statusHistory?: Array<{
+            status: string;
+            note?: string;
+            changedAt?: Date;
+            changedBy?: mongoose.Types.ObjectId;
+        }>;
+        paymentMethod: string;
+        paymentStatus: string;
+        paymentDetails?: {
+            utr?: string;
+            verificationStatus?: string;
+            rejectionReason?: string;
+        };
+        paymentReconciliationStatus?: string;
+        paymentReconciliationReason?: string;
+        codCollection?: { collectedAt?: Date; amount?: number };
+        items: unknown[];
+        shippingAddress: unknown;
+        subtotal: number;
+        shippingFee: number;
+        total: number;
+        currency: string;
+        trackingNumber?: string;
+        shipment?: { courierName?: string; trackingUrl?: string; shippedAt?: Date; deliveredAt?: Date; updatedAt?: Date };
+    };
+
+    const order = await Order.findOne({
+        _id: req.params.id,
+        userId: req.auth!.userId
+    }).lean().exec() as unknown as CustomerOrderDetail | null;
+    if (!order) return res.status(404).json({ success: false, message: "Order not found." });
+    const statusHistory = Array.isArray(order.statusHistory) && order.statusHistory.length
+        ? order.statusHistory
+        : [{ status: "pending", note: "Order placed", changedAt: order.createdAt }];
+    res.json({ success: true, data: { order: {
+        id: String(order._id), orderNumber: order.orderNumber, createdAt: order.createdAt,
+        updatedAt: order.updatedAt, status: order.status, statusHistory,
+        paymentMethod: order.paymentMethod, paymentStatus: order.paymentStatus,
+        paymentDetails: order.paymentMethod === "upi_manual" ? {
+            utr: order.paymentDetails?.utr,
+            verificationStatus: order.paymentDetails?.verificationStatus,
+            rejectionReason: order.paymentDetails?.rejectionReason,
+        } : undefined,
+        paymentReconciliationStatus: order.paymentReconciliationStatus,
+        paymentReconciliationReason: order.paymentReconciliationReason,
+        codCollection: order.codCollection?.collectedAt ? { collectedAt: order.codCollection.collectedAt, amount: order.codCollection.amount } : undefined,
+        items: order.items, shippingAddress: order.shippingAddress,
+        subtotal: order.subtotal, shippingFee: order.shippingFee, total: order.total,
+        currency: order.currency, trackingNumber: order.trackingNumber, shipment: order.shipment,
+    } } });
+}));
+
+
+// Customer notifications are always scoped to the authenticated account.
+usersRouter.get("/me/notifications", asyncHandler(async (req, res) => {
+    const [notifications, unreadCount] = await Promise.all([
+        Notification.find({ userId: req.auth!.userId }).sort({ createdAt: -1 }).limit(50).lean(),
+        Notification.countDocuments({ userId: req.auth!.userId, readAt: { $exists: false } }),
+    ]);
+    res.json({ success: true, data: { notifications, unreadCount } });
+}));
+
+usersRouter.patch("/me/notifications/read-all", asyncHandler(async (req, res) => {
+    await Notification.updateMany({ userId: req.auth!.userId, readAt: { $exists: false } }, { $set: { readAt: new Date() } });
+    res.json({ success: true, message: "All notifications marked as read." });
+}));
+
+usersRouter.patch("/me/notifications/:id/read", asyncHandler(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Notification not found." });
+    const notification = await Notification.findOneAndUpdate(
+        { _id: req.params.id, userId: req.auth!.userId },
+        { $set: { readAt: new Date() } },
+        { new: true },
+    ).lean();
+    if (!notification) return res.status(404).json({ success: false, message: "Notification not found." });
+    res.json({ success: true, data: { notification } });
 }));
 
 usersRouter.get("/me/reviews", asyncHandler(async (req, res) => {

@@ -43,6 +43,20 @@ const orderSchema = new Schema({
   razorpayOrderId: String,
   razorpayPaymentId: String,
   trackingNumber: String,
+  shipment: {
+    courierName: { type: String, trim: true, maxlength: 100 },
+    trackingUrl: { type: String, trim: true, maxlength: 1000 },
+    shippedAt: Date,
+    deliveredAt: Date,
+    updatedAt: Date,
+    updatedBy: { type: Schema.Types.ObjectId, ref: "User" },
+  },
+  statusHistory: [{
+    status: { type: String, enum: ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"], required: true },
+    note: { type: String, trim: true, maxlength: 300 },
+    changedAt: { type: Date, default: Date.now },
+    changedBy: { type: Schema.Types.ObjectId, ref: "User" },
+  }],
   paidAt: Date,
   // Cash collection is recorded separately from order fulfilment. Only admins
   // can populate this through the delivered-only COD collection endpoint.

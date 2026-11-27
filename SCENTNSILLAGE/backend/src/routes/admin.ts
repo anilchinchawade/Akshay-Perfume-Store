@@ -8,6 +8,7 @@ import { Collection } from "../models/Collection.js";
 import { Review } from "../models/Review.js";
 import { Order } from "../models/Order.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { createCustomerOrderNotification } from "../utils/customerNotifications.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { env } from "../config/env.js";
 import { releaseOrderInventory } from "../utils/inventory.js";
@@ -192,10 +193,11 @@ adminRouter.patch("/upi-submissions/:id/review", asyncHandler(async (req, res) =
         paymentReconciliationStatus: "resolved", paymentReconciledAt: now, paymentReconciledBy: req.auth!.userId,
         "paymentDetails.verificationStatus": "approved", "paymentDetails.reviewedBy": req.auth!.userId,
         "paymentDetails.reviewedAt": now,
-      } },
+      }, $push: { statusHistory: { status: "confirmed", note: "UPI payment verified by the store", changedAt: now, changedBy: req.auth!.userId } } },
       { new: true },
     );
     if (!updatedOrder) return res.status(409).json({ success: false, message: "Order payment or inventory state changed. Refresh and review again." });
+    await createCustomerOrderNotification({ userId: updatedOrder.userId, orderId: updatedOrder._id, orderNumber: updatedOrder.orderNumber, type: "order_confirmed" });
     submission.status = "approved";
   } else {
     if (order.paymentStatus === "paid") return res.status(409).json({ success: false, message: "This order is already paid. Do not reject it; use the refund workflow if required." });
@@ -214,7 +216,7 @@ adminRouter.patch("/upi-submissions/:id/review", asyncHandler(async (req, res) =
         paymentReconciledAt: new Date(), paymentReconciledBy: req.auth!.userId,
         "paymentDetails.verificationStatus": "rejected", "paymentDetails.rejectionReason": rejectionReason,
         "paymentDetails.reviewedBy": req.auth!.userId, "paymentDetails.reviewedAt": new Date(),
-      } },
+      }, $push: { statusHistory: { status: "cancelled", note: "UPI payment was not verified; order cancelled", changedAt: new Date(), changedBy: req.auth!.userId } } },
     );
     submission.status = "rejected";
     submission.rejectionReason = rejectionReason;
@@ -243,9 +245,32 @@ adminRouter.get("/orders", asyncHandler(async (req, res) => {
 }));
 
 adminRouter.patch("/orders/:id/status", asyncHandler(async (req, res) => {
-  const input = z.object({ status: z.enum(["confirmed", "processing", "shipped", "delivered", "cancelled"]), trackingNumber: z.string().max(100).optional() }).parse(req.body);
+  const input = z.object({
+    status: z.enum(["confirmed", "processing", "shipped", "delivered", "cancelled"]),
+    trackingNumber: z.string().trim().max(100).optional(),
+    courierName: z.string().trim().max(100).optional(),
+    trackingUrl: z.string().trim().max(1000).url().refine(value => /^https?:\/\//i.test(value), "Tracking URL must use HTTP or HTTPS.").optional().or(z.literal("")),
+  }).parse(req.body);
   const order = await Order.findById(req.params.id);
   if (!order) return res.status(404).json({ success: false, message: "Order not found." });
+
+  if (input.status === "shipped") {
+    if (!["confirmed", "processing", "shipped"].includes(order.status)) {
+      return res.status(409).json({ success: false, message: "Only confirmed, processing, or already shipped orders can have shipment details saved." });
+    }
+    if (order.paymentMethod === "upi_manual" && order.paymentStatus !== "paid") {
+      return res.status(409).json({ success: false, message: "UPI payment must be verified before dispatch." });
+    }
+    if (!input.courierName || !input.trackingNumber) {
+      return res.status(400).json({ success: false, message: "Courier name and tracking/AWB number are required before dispatch." });
+    }
+    if (!["reserved", "committed"].includes(order.inventoryStatus)) {
+      return res.status(409).json({ success: false, message: "Inventory is not in a dispatchable state. Reconcile inventory before dispatch." });
+    }
+  }
+  if (input.status === "delivered" && order.status !== "shipped") {
+    return res.status(409).json({ success: false, message: "Only shipped orders can be marked Delivered." });
+  }
   if (input.status === "cancelled") {
     if (["shipped", "delivered"].includes(order.status)) return res.status(409).json({ success: false, message: "Shipped or delivered orders cannot be cancelled through this endpoint." });
     if (order.paymentStatus === "paid") return res.status(409).json({ success: false, message: "This order is paid. Complete the refund first, then mark it refunded before cancelling and restoring inventory." });
@@ -260,9 +285,40 @@ adminRouter.patch("/orders/:id/status", asyncHandler(async (req, res) => {
     if (committed.modifiedCount !== 1) return res.status(409).json({ success: false, message: "COD inventory state changed. Refresh the order before dispatch." });
     order.inventoryStatus = "committed";
   }
+  const previousStatus = order.status;
+  const now = new Date();
+  if (input.status !== order.status || input.status === "shipped") {
+    const note = input.status === "shipped"
+      ? `${order.status === "shipped" ? "Shipment details updated" : "Dispatched"} via ${input.courierName}; tracking ${input.trackingNumber}`
+      : input.status === "delivered" ? "Order marked as delivered" : `Order status updated to ${input.status}`;
+    order.statusHistory.push({ status: input.status, note, changedAt: now, changedBy: req.auth!.userId } as any);
+  }
   order.status = input.status;
   if (input.trackingNumber !== undefined) order.trackingNumber = input.trackingNumber;
+  if (input.status === "shipped") {
+    order.shipment = {
+      ...((order.shipment as any) || {}),
+      courierName: input.courierName,
+      trackingUrl: input.trackingUrl || undefined,
+      shippedAt: order.shipment?.shippedAt ?? now,
+      updatedAt: now,
+      updatedBy: req.auth!.userId,
+    } as any;
+  }
+  if (input.status === "delivered") {
+    order.shipment = {
+      ...((order.shipment as any) || {}),
+      deliveredAt: now,
+      updatedAt: now,
+      updatedBy: req.auth!.userId,
+    } as any;
+  }
   await order.save();
+  if (input.status !== previousStatus) {
+    if (input.status === "confirmed") await createCustomerOrderNotification({ userId: order.userId, orderId: order._id, orderNumber: order.orderNumber, type: "order_confirmed" });
+    if (input.status === "shipped") await createCustomerOrderNotification({ userId: order.userId, orderId: order._id, orderNumber: order.orderNumber, type: "order_shipped", courierName: order.shipment?.courierName, trackingNumber: order.trackingNumber });
+    if (input.status === "delivered") await createCustomerOrderNotification({ userId: order.userId, orderId: order._id, orderNumber: order.orderNumber, type: "order_delivered" });
+  }
   res.json({ success: true, data: { order } });
 }));
 
