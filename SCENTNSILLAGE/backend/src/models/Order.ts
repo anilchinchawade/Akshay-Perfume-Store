@@ -67,6 +67,16 @@ const orderSchema = new Schema({
   },
   // A refund is recorded only after the administrator has actually processed it
   // outside this application (bank/UPI/Razorpay dashboard).
+  // Partial return refunds are ledgered separately from the legacy full-order cancellation refund.
+  returnRefunds: [{
+    returnRequestId: { type: Schema.Types.ObjectId, ref: "ReturnRequest", required: true },
+    reference: { type: String, required: true, trim: true, maxlength: 120 },
+    amount: { type: Number, required: true, min: 0 },
+    shippingRefund: { type: Number, default: 0, min: 0 },
+    processedAt: { type: Date, required: true },
+    processedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  }],
+  totalRefunded: { type: Number, default: 0, min: 0 },
   refund: {
     reference: { type: String, trim: true, maxlength: 120 },
     amount: { type: Number, min: 0 },

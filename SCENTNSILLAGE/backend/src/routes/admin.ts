@@ -1,6 +1,6 @@
 import { Router } from "express";
 import mongoose from "mongoose";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { User } from "../models/User.js";
 import { Product } from "../models/Product.js";
@@ -8,13 +8,14 @@ import { Collection } from "../models/Collection.js";
 import { Review } from "../models/Review.js";
 import { Order } from "../models/Order.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
-import { createCustomerOrderNotification } from "../utils/customerNotifications.js";
+import { createCustomerOrderNotification, createCustomerReturnNotification, createCustomerReturnSettlementNotification } from "../utils/customerNotifications.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { env } from "../config/env.js";
 import { releaseOrderInventory } from "../utils/inventory.js";
 import { InventoryMovement } from "../models/InventoryMovement.js";
 import { PaymentSettings } from "../models/PaymentSettings.js";
 import { ManualPaymentSubmission } from "../models/ManualPaymentSubmission.js";
+import { ReturnRequest } from "../models/ReturnRequest.js";
 import { cancelUnpaidOrder, refundAndCancelOrder } from "../utils/orderCancellation.js";
 
 export const adminRouter = Router();
@@ -233,6 +234,319 @@ adminRouter.delete("/products/:id", asyncHandler(async (req, res) => {
   const product = await Product.findOneAndUpdate({ id: req.params.id }, { isActive: false }, { new: true });
   if (!product) return res.status(404).json({ success: false, message: "Product not found." });
   res.json({ success: true, data: { product } });
+}));
+
+// Customer return/exchange requests. All routes are protected by the
+// adminRouter-level requireAuth + requireAdmin middleware above.
+adminRouter.get("/returns", asyncHandler(async (req, res) => {
+  const status = z.enum(["submitted", "under_review", "approved", "rejected", "return_shipped", "received", "exchange_shipped", "completed"]).optional().parse(req.query.status);
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+  const filter = status ? { status } : { status: { $in: ["submitted", "under_review"] } };
+  const [requests, total] = await Promise.all([
+    ReturnRequest.find(filter)
+      .populate("userId", "fullName email phone")
+      .populate("orderId", "orderNumber status paymentMethod paymentStatus total shippingAddress shipment")
+      .sort({ requestedAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    ReturnRequest.countDocuments(filter),
+  ]);
+  res.json({ success: true, data: { requests, pagination: { page, limit, total, pages: Math.ceil(total / limit) } } });
+}));
+
+adminRouter.get("/returns/:id", asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Return request not found." });
+  const returnRequest = await ReturnRequest.findById(req.params.id)
+    .populate("userId", "fullName email phone")
+    .populate("orderId", "orderNumber status paymentMethod paymentStatus total shippingAddress shipment items")
+    .populate("reviewHistory.changedBy", "fullName email")
+    .lean();
+  if (!returnRequest) return res.status(404).json({ success: false, message: "Return request not found." });
+  res.json({ success: true, data: { returnRequest } });
+}));
+
+adminRouter.patch("/returns/:id/review", asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Return request not found." });
+  const input = z.object({
+    decision: z.enum(["under_review", "approve", "reject"]),
+    adminNote: z.string().trim().max(1000).optional().default(""),
+  }).superRefine((value, ctx) => {
+    if (value.decision !== "under_review" && value.adminNote.length < 5) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["adminNote"], message: "Enter at least 5 characters describing the product-condition inspection and decision." });
+    }
+  }).parse(req.body);
+
+  const current = await ReturnRequest.findById(req.params.id);
+  if (!current) return res.status(404).json({ success: false, message: "Return request not found." });
+  const nextStatus = input.decision === "approve" ? "approved" : input.decision === "reject" ? "rejected" : "under_review";
+  if (current.status === nextStatus) {
+    return res.json({ success: true, data: { returnRequest: current, recovered: true } });
+  }
+  const allowed = input.decision === "under_review"
+    ? ["submitted"]
+    : ["submitted", "under_review"];
+  if (!allowed.includes(current.status)) {
+    return res.status(409).json({ success: false, message: `This request is already ${current.status} and cannot be reviewed again.` });
+  }
+
+  const now = new Date();
+  const setFields: Record<string, unknown> = { status: nextStatus, adminNote: input.adminNote };
+  if (nextStatus === "approved" || nextStatus === "rejected") {
+    setFields.reviewedBy = req.auth!.userId;
+    setFields.reviewedAt = now;
+  }
+  const updated = await ReturnRequest.findOneAndUpdate(
+    { _id: current._id, status: { $in: allowed } },
+    {
+      $set: setFields,
+      $push: { reviewHistory: { status: nextStatus, note: input.adminNote, changedBy: req.auth!.userId, changedAt: now } },
+    },
+    { new: true, runValidators: true },
+  );
+  if (!updated) return res.status(409).json({ success: false, message: "Another administrator updated this request. Refresh and review its latest status." });
+
+  const event = nextStatus === "under_review" ? "under_review" : nextStatus === "approved" ? "approved" : "rejected";
+  await createCustomerReturnNotification({
+    userId: updated.userId,
+    orderId: updated.orderId,
+    orderNumber: updated.orderNumber,
+    returnRequestId: updated._id,
+    event,
+    note: input.adminNote,
+  });
+  res.json({ success: true, data: { returnRequest: updated } });
+}));
+
+
+// Record physical receipt after the return parcel has arrived. Settlement is only
+// allowed after this explicit checkpoint and an administrator's inspection.
+adminRouter.patch("/returns/:id/receive", asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Return request not found." });
+  const note = z.string().trim().min(5).max(1000).parse(req.body?.inspectionNote);
+  const now = new Date();
+  const updated = await ReturnRequest.findOneAndUpdate(
+    { _id: req.params.id, requestType: { $in: ["return", "exchange"] }, status: { $in: ["approved", "return_shipped"] }, "settlement.state": { $exists: false } },
+    { $set: { status: "received", adminNote: note }, $push: { processingHistory: { action: "received", note, changedBy: req.auth!.userId, changedAt: now } } },
+    { new: true, runValidators: true },
+  );
+  if (!updated) return res.status(409).json({ success: false, message: "Only an approved request awaiting physical receipt can be marked received. Refresh the request." });
+  await createCustomerOrderNotification({
+    userId: updated.userId, orderId: updated.orderId, orderNumber: updated.orderNumber,
+    type: "return_request_received",
+  });
+  res.json({ success: true, data: { returnRequest: updated } });
+}));
+
+const acceptedItemsSchema = z.array(z.object({
+  orderItemIndex: z.number().int().min(0),
+  acceptedQuantity: z.number().int().min(0),
+  restockQuantity: z.number().int().min(0),
+})).min(1);
+
+async function restoreAcceptedReturnStock(returnRequest: any, acceptedItems: Array<{ orderItemIndex: number; acceptedQuantity: number; restockQuantity: number }>, attemptId: string) {
+  for (const [index, accepted] of acceptedItems.entries()) {
+    if (accepted.restockQuantity <= 0) continue;
+    const source = returnRequest.items.find((item: any) => item.orderItemIndex === accepted.orderItemIndex);
+    if (!source) throw new Error("Return item does not match the original order.");
+    const operationKey = `return-restock:${String(returnRequest._id)}:${attemptId}:${index}`;
+    const result = await Product.updateOne(
+      { _id: source.productId, inventoryOperationKeys: { $ne: operationKey }, variants: { $elemMatch: { id: source.variantId } } },
+      { $inc: { "variants.$.stock": accepted.restockQuantity }, $addToSet: { inventoryOperationKeys: operationKey } },
+    );
+    if (result.modifiedCount !== 1) {
+      const product: any = await Product.findById(source.productId).select("inventoryOperationKeys variants.id").lean();
+      if (!product?.inventoryOperationKeys?.includes(operationKey) || !product?.variants?.some((variant: any) => variant.id === source.variantId)) {
+        throw new Error(`Could not safely restore returned stock for ${source.productName}. Settlement remains recoverable; retry after checking inventory.`);
+      }
+    }
+  }
+}
+
+// Record a refund that has already been sent through the bank/UPI/payment provider.
+// Partial returns are supported; order paymentStatus becomes 'refunded' only when
+// cumulative refunds reach the originally paid order total.
+adminRouter.patch("/returns/:id/refund", asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Return request not found." });
+  const input = z.object({
+    confirmRefundProcessed: z.literal(true),
+    refundReference: z.string().trim().min(3).max(120),
+    acceptedItems: acceptedItemsSchema,
+    adminNote: z.string().trim().min(5).max(1000),
+  }).parse(req.body);
+  const current: any = await ReturnRequest.findById(req.params.id);
+  if (!current) return res.status(404).json({ success: false, message: "Return request not found." });
+  if (current.requestType !== "return") return res.status(409).json({ success: false, message: "This request is an exchange. Use exchange dispatch processing." });
+  if (current.status === "completed" && current.settlement?.outcome === "refund") return res.json({ success: true, data: { returnRequest: current, recovered: true } });
+  if (current.status !== "received") return res.status(409).json({ success: false, message: "Mark the returned parcel received and inspected before recording a refund." });
+  const order: any = await Order.findById(current.orderId);
+  if (!order) return res.status(404).json({ success: false, message: "Original order not found." });
+  const resumingRefund = current.settlement?.state === "processing" && current.settlement?.outcome === "refund" && current.settlement?.refundReference === input.refundReference;
+  if ((!resumingRefund && order.paymentStatus !== "paid") || (order.paymentMethod === "cod" && !order.codCollection?.collectedAt)) {
+    return res.status(409).json({ success: false, message: "A refund can be recorded only after payment has actually been collected. For COD, first record COD collection." });
+  }
+
+  const acceptedByIndex = new Map<number, { acceptedQuantity: number; restockQuantity: number }>();
+  for (const item of input.acceptedItems) {
+    if (acceptedByIndex.has(item.orderItemIndex)) return res.status(400).json({ success: false, message: "Duplicate order item index in acceptedItems." });
+    const requested = current.items.find((line: any) => line.orderItemIndex === item.orderItemIndex);
+    if (!requested || item.acceptedQuantity > requested.quantity || item.restockQuantity > item.acceptedQuantity) {
+      return res.status(400).json({ success: false, message: "Accepted/restock quantities must not exceed the quantities requested and accepted." });
+    }
+    acceptedByIndex.set(item.orderItemIndex, item);
+  }
+  const accepted = current.items.reduce((sum: number, line: any) => sum + Number(acceptedByIndex.get(line.orderItemIndex)?.acceptedQuantity || 0) * Number(line.unitPrice), 0);
+  if (accepted <= 0) return res.status(400).json({ success: false, message: "At least one returned unit must be accepted for refund." });
+  // Shipping is refunded for damaged/defective or wrong-item cases. Change-of-mind
+  // and other discretionary returns refund accepted product value only.
+  const shippingRefund = ["damaged_defective", "wrong_item"].includes(current.reason) ? Number(order.shippingFee || 0) : 0;
+  let refundAmount = Number((accepted + shippingRefund).toFixed(2));
+  let effectiveShippingRefund = shippingRefund;
+  const alreadyRefunded = Number(order.totalRefunded || 0);
+  const ledgerAlreadyExists = (order.returnRefunds || []).some((entry: any) => String(entry.returnRequestId) === String(current._id));
+  if (!resumingRefund && !ledgerAlreadyExists && alreadyRefunded + refundAmount > Number(order.total) + 0.01) return res.status(409).json({ success: false, message: "Calculated refund exceeds the remaining amount paid for this order." });
+
+  let attemptId = current.settlement?.attemptId as string | undefined;
+  if (current.settlement?.state === "processing" && current.settlement?.outcome === "refund") {
+    if (current.settlement.refundReference !== input.refundReference) return res.status(409).json({ success: false, message: "A refund settlement is already processing with another reference. Resume it using the original reference." });
+    attemptId = current.settlement.attemptId;
+    refundAmount = Number(current.settlement.refundAmount);
+    effectiveShippingRefund = Number(current.settlement.shippingRefund || 0);
+  } else if (current.settlement?.state) {
+    return res.status(409).json({ success: false, message: "A different settlement has already been started for this request." });
+  } else {
+    attemptId = randomUUID();
+    const claimed = await ReturnRequest.updateOne(
+      { _id: current._id, status: "received", "settlement.state": { $exists: false } },
+      { $set: { settlement: { outcome: "refund", state: "processing", attemptId, processedBy: req.auth!.userId, refundReference: input.refundReference, refundAmount, shippingRefund, acceptedItems: input.acceptedItems, note: input.adminNote } } },
+    );
+    if (claimed.modifiedCount !== 1) return res.status(409).json({ success: false, message: "Another administrator started settlement. Refresh the request." });
+  }
+  const saved: any = await ReturnRequest.findById(current._id);
+  await restoreAcceptedReturnStock(saved, saved.settlement.acceptedItems, attemptId!);
+  const now = new Date();
+  if (!ledgerAlreadyExists) {
+    const newTotal = alreadyRefunded + refundAmount;
+    const updatedOrder = await Order.updateOne(
+      { _id: order._id, "returnRefunds.returnRequestId": { $ne: current._id } },
+      { $push: { returnRefunds: { returnRequestId: current._id, reference: input.refundReference, amount: refundAmount, shippingRefund: effectiveShippingRefund, processedAt: now, processedBy: req.auth!.userId } }, $inc: { totalRefunded: refundAmount }, ...(newTotal >= Number(order.total) - 0.01 ? { $set: { paymentStatus: "refunded" } } : {}) },
+    );
+    if (updatedOrder.modifiedCount !== 1) {
+      const latest: any = await Order.findById(order._id).select("returnRefunds").lean();
+      if (!latest?.returnRefunds?.some((entry: any) => String(entry.returnRequestId) === String(current._id))) throw new Error("Refund ledger could not be committed. Verify the external refund before retrying.");
+    }
+  }
+  const completed = await ReturnRequest.findOneAndUpdate(
+    { _id: current._id, "settlement.attemptId": attemptId, "settlement.state": "processing" },
+    { $set: { status: "completed", "settlement.state": "completed", "settlement.processedAt": now, "settlement.processedBy": req.auth!.userId, adminNote: input.adminNote }, $push: { processingHistory: { action: "refund_processed", note: input.adminNote, changedBy: req.auth!.userId, changedAt: now } } },
+    { new: true },
+  );
+  if (!completed) throw new Error("Refund was recorded but return-request finalization needs reconciliation. Refresh and retry with the same refund reference.");
+  await createCustomerReturnSettlementNotification({ userId: current.userId, orderId: current.orderId, orderNumber: current.orderNumber, returnRequestId: current._id, event: "refunded", amount: refundAmount, reference: input.refundReference });
+  res.json({ success: true, data: { returnRequest: completed, refundAmount, shippingRefund: effectiveShippingRefund } });
+}));
+
+// Exchange replacement is an equal-value, like-for-like financial settlement:
+// replacement stock is deducted, accepted returned stock is restocked only in
+// the quantity explicitly marked sellable, and no second payment is collected.
+adminRouter.patch("/returns/:id/exchange-dispatch", asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Return request not found." });
+  const input = z.object({
+    acceptedItems: acceptedItemsSchema,
+    replacementItems: z.array(z.object({ productId: z.string().trim().min(1).max(120), variantId: z.string().trim().min(1), quantity: z.number().int().min(1) })).min(1),
+    courierName: z.string().trim().min(2).max(100),
+    trackingNumber: z.string().trim().min(3).max(120),
+    trackingUrl: z.string().url().optional().or(z.literal("")),
+    adminNote: z.string().trim().min(5).max(1000),
+  }).parse(req.body);
+  const current: any = await ReturnRequest.findById(req.params.id);
+  if (!current) return res.status(404).json({ success: false, message: "Return request not found." });
+  if (current.requestType !== "exchange") return res.status(409).json({ success: false, message: "This request is not an exchange." });
+  if (current.status === "exchange_shipped" || current.status === "completed") return res.json({ success: true, data: { returnRequest: current, recovered: true } });
+  if (current.status !== "received") return res.status(409).json({ success: false, message: "Mark the returned parcel received and inspected before dispatching an exchange." });
+  const originalOrder: any = await Order.findById(current.orderId).select("paymentStatus paymentMethod codCollection").lean();
+  if (!originalOrder || originalOrder.paymentStatus !== "paid" || (originalOrder.paymentMethod === "cod" && !originalOrder.codCollection?.collectedAt)) return res.status(409).json({ success: false, message: "An exchange can be dispatched only after the original order payment has been collected. Record COD collection first when applicable." });
+  const exchangeIndices = new Set<number>();
+  for (const accepted of input.acceptedItems) {
+    if (exchangeIndices.has(accepted.orderItemIndex)) return res.status(400).json({ success: false, message: "Duplicate order item index in acceptedItems." });
+    exchangeIndices.add(accepted.orderItemIndex);
+    const requested = current.items.find((line: any) => line.orderItemIndex === accepted.orderItemIndex);
+    if (!requested || accepted.acceptedQuantity > requested.quantity || accepted.restockQuantity > accepted.acceptedQuantity) return res.status(400).json({ success: false, message: "Accepted/restock quantities are invalid." });
+  }
+  const acceptedValue = current.items.reduce((sum: number, line: any) => {
+    const accepted = input.acceptedItems.find(item => item.orderItemIndex === line.orderItemIndex);
+    return sum + Number(accepted?.acceptedQuantity || 0) * Number(line.unitPrice);
+  }, 0);
+  if (acceptedValue <= 0) return res.status(400).json({ success: false, message: "At least one returned unit must be accepted for exchange." });
+  const replacementLines: any[] = [];
+  let replacementValue = 0;
+  for (const line of input.replacementItems) {
+    const product: any = await Product.findOne({ id: line.productId }).select("id name variants").lean();
+    const variant = product?.variants?.find((entry: any) => entry.id === line.variantId);
+    if (!product || !variant) return res.status(400).json({ success: false, message: "A replacement product or variant could not be found." });
+    const now = new Date();
+    const starts = variant.saleStartsAt ? new Date(variant.saleStartsAt) : null;
+    const ends = variant.saleEndsAt ? new Date(variant.saleEndsAt) : null;
+    const onSale = variant.salePrice != null && (!starts || starts <= now) && (!ends || ends >= now) && Number(variant.salePrice) < Number(variant.price);
+    const unitPrice = onSale ? Number(variant.salePrice) : Number(variant.price);
+    replacementValue += unitPrice * line.quantity;
+    replacementLines.push({ productId: product._id, variantId: variant.id, productName: product.name, size: `${variant.size} ${variant.unit || "ml"}`, quantity: line.quantity, unitPrice });
+  }
+  if (Math.abs(replacementValue - acceptedValue) > 0.01) return res.status(409).json({ success: false, message: `Replacement value ₹${replacementValue.toFixed(2)} must equal accepted exchange value ₹${acceptedValue.toFixed(2)}. Price differences require separate customer settlement and are not supported in this phase.` });
+
+  let attemptId = current.settlement?.attemptId as string | undefined;
+  if (current.settlement?.state === "processing" && current.settlement?.outcome === "exchange") {
+    attemptId = current.settlement.attemptId;
+  } else if (current.settlement?.state) {
+    return res.status(409).json({ success: false, message: "A different settlement has already been started for this request." });
+  } else {
+    attemptId = randomUUID();
+    const claimed = await ReturnRequest.updateOne(
+      { _id: current._id, status: "received", "settlement.state": { $exists: false } },
+      { $set: { settlement: { outcome: "exchange", state: "processing", attemptId, processedBy: req.auth!.userId, acceptedItems: input.acceptedItems, replacementItems: replacementLines, courierName: input.courierName, trackingNumber: input.trackingNumber, trackingUrl: input.trackingUrl, note: input.adminNote } } },
+    );
+    if (claimed.modifiedCount !== 1) return res.status(409).json({ success: false, message: "Another administrator started settlement. Refresh the request." });
+  }
+  const saved: any = await ReturnRequest.findById(current._id);
+  // Reserve outgoing replacement stock with per-product idempotency keys. A failed
+  // line leaves the settlement in processing so it can be safely resumed after stock reconciliation.
+  for (const [index, line] of saved.settlement.replacementItems.entries()) {
+    const operationKey = `exchange-out:${String(current._id)}:${attemptId}:${index}`;
+    const result = await Product.updateOne(
+      { _id: line.productId, inventoryOperationKeys: { $ne: operationKey }, variants: { $elemMatch: { id: line.variantId, stock: { $gte: line.quantity } } } },
+      { $inc: { "variants.$.stock": -line.quantity }, $addToSet: { inventoryOperationKeys: operationKey } },
+    );
+    if (result.modifiedCount !== 1) {
+      const product: any = await Product.findById(line.productId).select("inventoryOperationKeys variants.id variants.stock").lean();
+      const alreadyApplied = product?.inventoryOperationKeys?.includes(operationKey);
+      if (!alreadyApplied) throw new Error(`Insufficient replacement stock for ${line.productName} (${line.variantId}). The exchange remains processing; replenish or reconcile stock before retrying.`);
+    }
+  }
+  await restoreAcceptedReturnStock(saved, saved.settlement.acceptedItems, attemptId!);
+  const now = new Date();
+  const updated = await ReturnRequest.findOneAndUpdate(
+    { _id: current._id, "settlement.attemptId": attemptId, "settlement.state": "processing" },
+    { $set: { status: "exchange_shipped", "settlement.state": "completed", "settlement.processedAt": now, "settlement.processedBy": req.auth!.userId, "settlement.shippedAt": now, adminNote: input.adminNote }, $push: { processingHistory: { action: "exchange_dispatched", note: input.adminNote, changedBy: req.auth!.userId, changedAt: now } } },
+    { new: true },
+  );
+  if (!updated) throw new Error("Replacement stock was reserved but exchange finalization needs reconciliation.");
+  await createCustomerReturnSettlementNotification({ userId: current.userId, orderId: current.orderId, orderNumber: current.orderNumber, returnRequestId: current._id, event: "exchange_shipped", trackingNumber: input.trackingNumber });
+  res.json({ success: true, data: { returnRequest: updated } });
+}));
+
+adminRouter.patch("/returns/:id/exchange-delivered", asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: "Return request not found." });
+  const note = z.string().trim().min(5).max(1000).parse(req.body?.deliveryNote);
+  const now = new Date();
+  const updated = await ReturnRequest.findOneAndUpdate(
+    { _id: req.params.id, requestType: "exchange", status: "exchange_shipped", "settlement.outcome": "exchange", "settlement.state": "completed", "settlement.deliveredAt": { $exists: false } },
+    { $set: { status: "completed", "settlement.deliveredAt": now, adminNote: note }, $push: { processingHistory: { action: "exchange_delivered", note, changedBy: req.auth!.userId, changedAt: now } } },
+    { new: true },
+  );
+  if (!updated) return res.status(409).json({ success: false, message: "Only a dispatched exchange awaiting delivery can be marked delivered." });
+  await createCustomerReturnSettlementNotification({ userId: updated.userId, orderId: updated.orderId, orderNumber: updated.orderNumber, returnRequestId: updated._id, event: "exchange_delivered" });
+  res.json({ success: true, data: { returnRequest: updated } });
 }));
 
 adminRouter.get("/orders", asyncHandler(async (req, res) => {

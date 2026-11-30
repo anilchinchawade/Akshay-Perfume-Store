@@ -45,6 +45,32 @@ export interface AdminUpiSubmission {
 }
 export interface AdminReview { _id: string; rating: number; title: string; comment: string; status: string; createdAt: string; userId?: { fullName?: string; email?: string }; productId?: { name?: string; brand?: string }; }
 export interface AdminCustomer { _id: string; fullName: string; email: string; phone?: string; isActive: boolean; createdAt: string; }
+
+export interface AdminReturnRequest {
+  _id: string;
+  orderId: string | { _id: string; orderNumber: string; status: string; paymentMethod: string; paymentStatus: string; total: number; shippingAddress?: Record<string, string>; shipment?: { courierName?: string; trackingNumber?: string } };
+  orderNumber: string;
+  userId?: { _id?: string; fullName?: string; email?: string; phone?: string };
+  requestType: "return" | "exchange";
+  reason: "changed_mind" | "damaged_defective" | "wrong_item" | "other";
+  condition: "sealed_unopened" | "opened_used" | "damaged_package";
+  description: string;
+  items: { orderItemIndex: number; productName: string; size?: string; quantity: number; unitPrice: number; image?: string }[];
+  evidenceImages: string[];
+  status: "submitted" | "under_review" | "approved" | "rejected" | "return_shipped" | "received" | "exchange_shipped" | "completed";
+  deliveredAt: string;
+  requestedAt: string;
+  createdAt: string;
+  adminNote?: string;
+  reviewedAt?: string;
+  reviewHistory?: { status: string; note?: string; changedAt: string; changedBy?: { fullName?: string; email?: string } }[];
+  settlement?: {
+    outcome?: "refund" | "exchange"; state?: "processing" | "completed" | "failed"; refundReference?: string;
+    refundAmount?: number; shippingRefund?: number; courierName?: string; trackingNumber?: string; trackingUrl?: string;
+    shippedAt?: string; deliveredAt?: string; note?: string;
+    replacementItems?: { productId: string; variantId: string; productName: string; size?: string; quantity: number; unitPrice: number }[];
+  };
+}
 export interface DashboardStats { products: number; orders: number; customers: number; revenue: number; pendingReviews: number; recentOrders: AdminOrder[]; }
 interface ApiResult<T> { success: boolean; data: T; }
 export interface CloudinarySignature { cloudName: string; apiKey: string; timestamp: number; folder: string; signature: string; }
@@ -66,5 +92,11 @@ export const adminService = {
   reviewUpiSubmission: (id: string, decision: "approve" | "reject", rejectionReason?: string) => apiRequest<ApiResult<{ submission: AdminUpiSubmission }>>(`/admin/upi-submissions/${encodeURIComponent(id)}/review`, { method: "PATCH", body: { decision, rejectionReason } }),
   reviews: (status = "pending") => apiRequest<ApiResult<{ reviews: AdminReview[] }>>(`/admin/reviews?status=${status}`),
   moderateReview: (id: string, status: "approved" | "rejected") => apiRequest<ApiResult<{ review: AdminReview }>>(`/admin/reviews/${id}`, { method: "PATCH", body: { status } }),
-  customers: (search = "") => apiRequest<ApiResult<{ customers: AdminCustomer[] }>>(`/admin/customers?search=${encodeURIComponent(search)}`)
+  customers: (search = "") => apiRequest<ApiResult<{ customers: AdminCustomer[] }>>(`/admin/customers?search=${encodeURIComponent(search)}`),
+  returnRequests: (status?: AdminReturnRequest["status"]) => apiRequest<ApiResult<{ requests: AdminReturnRequest[]; pagination: { page: number; pages: number; total: number } }>>(`/admin/returns${status ? `?status=${status}` : ""}`),
+  reviewReturnRequest: (id: string, decision: "under_review" | "approve" | "reject", adminNote: string) => apiRequest<ApiResult<{ returnRequest: AdminReturnRequest }>>(`/admin/returns/${encodeURIComponent(id)}/review`, { method: "PATCH", body: { decision, adminNote } }),
+  receiveReturn: (id: string, inspectionNote: string) => apiRequest<ApiResult<{ returnRequest: AdminReturnRequest }>>(`/admin/returns/${encodeURIComponent(id)}/receive`, { method: "PATCH", body: { inspectionNote } }),
+  processReturnRefund: (id: string, payload: { confirmRefundProcessed: true; refundReference: string; acceptedItems: { orderItemIndex: number; acceptedQuantity: number; restockQuantity: number }[]; adminNote: string }) => apiRequest<ApiResult<{ returnRequest: AdminReturnRequest; refundAmount: number; shippingRefund: number }>>(`/admin/returns/${encodeURIComponent(id)}/refund`, { method: "PATCH", body: payload }),
+  dispatchExchange: (id: string, payload: { acceptedItems: { orderItemIndex: number; acceptedQuantity: number; restockQuantity: number }[]; replacementItems: { productId: string; variantId: string; quantity: number }[]; courierName: string; trackingNumber: string; trackingUrl?: string; adminNote: string }) => apiRequest<ApiResult<{ returnRequest: AdminReturnRequest }>>(`/admin/returns/${encodeURIComponent(id)}/exchange-dispatch`, { method: "PATCH", body: payload }),
+  markExchangeDelivered: (id: string, deliveryNote: string) => apiRequest<ApiResult<{ returnRequest: AdminReturnRequest }>>(`/admin/returns/${encodeURIComponent(id)}/exchange-delivered`, { method: "PATCH", body: { deliveryNote } })
 };

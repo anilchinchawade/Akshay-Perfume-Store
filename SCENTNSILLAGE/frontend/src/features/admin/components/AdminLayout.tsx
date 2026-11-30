@@ -1,10 +1,11 @@
 import { NavLink, Outlet, Link } from "react-router-dom";
-import { LayoutDashboard, Package, ShoppingCart, Users, MessageSquare, Store, Layers, Wallet } from "lucide-react";
+import { LayoutDashboard, Package, ShoppingCart, Users, MessageSquare, Store, Layers, Wallet, RotateCcw } from "lucide-react";
 const links = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/admin/products", label: "Products", icon: Package },
   { to: "/admin/collections", label: "Collections", icon: Layers },
   { to: "/admin/orders", label: "Orders", icon: ShoppingCart },
+  { to: "/admin/returns", label: "Returns & Exchanges", icon: RotateCcw },
   { to: "/admin/upi-payments", label: "UPI Payments", icon: Wallet },
   { to: "/admin/customers", label: "Customers", icon: Users },
   { to: "/admin/reviews", label: "Reviews", icon: MessageSquare }

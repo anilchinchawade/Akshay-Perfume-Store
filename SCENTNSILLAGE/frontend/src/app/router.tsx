@@ -29,6 +29,7 @@ import { AdminOrdersPage } from "@/features/admin/pages/AdminOrdersPage";
 import { AdminUpiPaymentsPage } from "@/features/admin/pages/AdminUpiPaymentsPage";
 import { AdminReviewsPage } from "@/features/admin/pages/AdminReviewsPage";
 import { AdminCustomersPage } from "@/features/admin/pages/AdminCustomersPage";
+import { AdminReturnsPage } from "@/features/admin/pages/AdminReturnsPage";
 
 function RouteLoader() {
   return <div className="mx-auto min-h-[50vh] max-w-6xl animate-pulse px-6 py-20"><div className="h-8 w-1/3 bg-beige"/><div className="mt-6 h-64 bg-beige"/></div>;
@@ -60,6 +61,7 @@ export const router = createBrowserRouter([
         { path: "products", element: <AdminProductsPage /> },
         { path: "collections", element: <AdminCollectionsPage /> },
         { path: "orders", element: <AdminOrdersPage /> },
+        { path: "returns", element: <AdminReturnsPage /> },
         { path: "upi-payments", element: <AdminUpiPaymentsPage /> },
         { path: "reviews", element: <AdminReviewsPage /> },
         { path: "customers", element: <AdminCustomersPage /> }
