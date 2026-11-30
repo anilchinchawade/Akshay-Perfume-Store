@@ -735,15 +735,55 @@ adminRouter.post("/inventory/adjust", asyncHandler(async (req, res) => {
 }));
 
 adminRouter.get("/reviews", asyncHandler(async (req, res) => {
-  const status = z.enum(["pending", "approved", "rejected"]).optional().parse(req.query.status);
-  const filter = status ? { status } : {};
-  const reviews = await Review.find(filter).populate("userId", "fullName email").populate("productId", "name brand slug").sort({ createdAt: -1 }).limit(100).lean();
-  res.json({ success: true, data: { reviews } });
+  const status = z.enum(["pending", "approved", "rejected", "hidden"]).optional().parse(req.query.status);
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+  const rating = req.query.rating ? z.coerce.number().int().min(1).max(5).parse(req.query.rating) : undefined;
+  const search = String(req.query.search || "").trim().slice(0, 100);
+  const sort = z.enum(["newest", "oldest", "highest", "lowest"]).default("newest").parse(req.query.sort || "newest");
+  const filter: Record<string, any> = {};
+  if (status) filter.status = status;
+  if (rating) filter.rating = rating;
+  if (search) {
+    const [users, products] = await Promise.all([
+      User.find({ $or: [{ fullName: { $regex: search, $options: "i" } }, { email: { $regex: search, $options: "i" } }] }).select("_id").limit(100).lean(),
+      Product.find({ $or: [{ name: { $regex: search, $options: "i" } }, { brand: { $regex: search, $options: "i" } }] }).select("_id").limit(100).lean(),
+    ]);
+    filter.$or = [
+      { title: { $regex: search, $options: "i" } },
+      { comment: { $regex: search, $options: "i" } },
+      { userId: { $in: users.map((u: any) => u._id) } },
+      { productId: { $in: products.map((p: any) => p._id) } },
+    ];
+  }
+  const sortMap: Record<string, Record<string, 1 | -1>> = {
+    newest: { createdAt: -1 }, oldest: { createdAt: 1 }, highest: { rating: -1, createdAt: -1 }, lowest: { rating: 1, createdAt: -1 },
+  };
+  const [reviews, total, grouped] = await Promise.all([
+    Review.find(filter).populate("userId", "fullName email").populate("productId", "name brand slug").populate("moderationHistory.changedBy", "fullName email")
+      .sort(sortMap[sort]).skip((page - 1) * limit).limit(limit).lean(),
+    Review.countDocuments(filter),
+    Review.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
+  ]);
+  const counts = Object.fromEntries(grouped.map((item: any) => [item._id, item.count]));
+  const ratingStats = await Review.aggregate([{ $match: { status: "approved" } }, { $group: { _id: "$rating", count: { $sum: 1 } } }]);
+  const approvedStats = await Review.aggregate([{ $match: { status: "approved" } }, { $group: { _id: null, average: { $avg: "$rating" }, count: { $sum: 1 } } }]);
+  res.json({ success: true, data: {
+    reviews, pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+    stats: { total: Object.values(counts).reduce((sum: number, n: any) => sum + n, 0), pending: counts.pending ?? 0, approved: counts.approved ?? 0, rejected: counts.rejected ?? 0, hidden: counts.hidden ?? 0, averageRating: approvedStats[0]?.average ?? 0, approvedCount: approvedStats[0]?.count ?? 0, ratingBreakdown: Object.fromEntries(ratingStats.map((r: any) => [r._id, r.count])) },
+  } });
 }));
 
 adminRouter.patch("/reviews/:id", asyncHandler(async (req, res) => {
-  const status = z.enum(["approved", "rejected"]).parse(req.body.status);
-  const review = await Review.findByIdAndUpdate(req.params.id, { status }, { new: true });
+  const input = z.object({
+    status: z.enum(["approved", "rejected", "hidden"]),
+    note: z.string().trim().max(500).optional().default(""),
+  }).parse(req.body);
+  const review = await Review.findOneAndUpdate(
+    { _id: req.params.id, status: { $in: ["pending", "approved", "rejected", "hidden"] } },
+    { $set: { status: input.status }, $push: { moderationHistory: { status: input.status, note: input.note, changedAt: new Date(), changedBy: req.auth!.userId } } },
+    { new: true, runValidators: true },
+  );
   if (!review) return res.status(404).json({ success: false, message: "Review not found." });
   const stats = await Review.aggregate([{ $match: { productId: new mongoose.Types.ObjectId(String(review.productId)), status: "approved" } }, { $group: { _id: null, avg: { $avg: "$rating" }, count: { $sum: 1 } } }]);
   await Product.updateOne({ _id: review.productId }, { $set: { rating: stats[0]?.avg ?? 0, reviewCount: stats[0]?.count ?? 0 } });

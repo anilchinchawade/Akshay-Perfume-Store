@@ -267,6 +267,6 @@ usersRouter.patch("/me/notifications/:id/read", asyncHandler(async (req, res) =>
 }));
 
 usersRouter.get("/me/reviews", asyncHandler(async (req, res) => {
-    const reviews = await Review.find({ userId: req.auth!.userId }).populate("productId", "name slug").sort({ createdAt: -1 }).lean();
-    res.json({ success: true, data: { reviews: reviews.map((r: any) => ({ id: String(r._id), productId: String(r.productId?._id ?? r.productId), productName: r.productId?.name ?? "Fragrance", productSlug: r.productId?.slug ?? "", rating: r.rating, title: r.title, comment: r.comment, createdAt: r.createdAt, status: r.status })) } });
+    const reviews = await Review.find({ userId: req.auth!.userId, status: { $ne: "rejected" } }).populate("productId", "name slug").sort({ createdAt: -1 }).lean();
+    res.json({ success: true, data: { reviews: reviews.map((r: any) => ({ id: String(r._id), productId: String(r.productId?._id ?? r.productId), productName: r.productId?.name ?? "Fragrance", productSlug: r.productId?.slug ?? "", rating: r.rating, title: r.title, comment: r.comment, createdAt: r.createdAt })) } });
 }));

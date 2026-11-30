@@ -1,7 +1,44 @@
 import { apiRequest } from "@/services/apiClient";
-export interface ProductReview { id:string; productId:string; productName:string; productSlug:string; rating:number; title:string; comment:string; createdAt:string; status:"pending"|"approved"|"rejected"; }
+
+export interface ProductReview {
+  id: string;
+  productId: string;
+  productName: string;
+  productSlug: string;
+  rating: number;
+  title: string;
+  comment: string;
+  createdAt: string;
+  status: "pending" | "approved" | "rejected";
+}
+
+export type MySubmittedReview = Omit<ProductReview, "status">;
+
+export interface ReviewEligibility {
+  eligible: boolean;
+  alreadyReviewed: boolean;
+  reviewStatus: "pending" | "approved" | "rejected" | null;
+  reason: "already_reviewed" | "delivery_and_payment_required" | null;
+}
+
 export const reviewService = {
-  mine:()=>apiRequest<{success:boolean;data:{reviews:ProductReview[]}}>("/users/me/reviews"),
-  create:(payload:{productId:string;rating:number;title:string;comment:string})=>apiRequest<{success:boolean;data:{review:ProductReview}}>("/reviews",{method:"POST",body:payload}),
-  forProduct:(slug:string)=>apiRequest<{success:boolean;data:{reviews:ProductReview[];averageRating:number;total:number}}>(`/products/${encodeURIComponent(slug)}/reviews`)
+  mine: () => apiRequest<{ success: boolean; data: { reviews: MySubmittedReview[] } }>("/users/me/reviews"),
+  create: (payload: { productId: string; rating: number; title: string; comment: string }) =>
+    apiRequest<{ success: boolean; data: { review: ProductReview } }>("/reviews", { method: "POST", body: payload }),
+  eligibility: (productId: string) =>
+    apiRequest<{ success: boolean; data: ReviewEligibility }>(`/reviews/eligibility/${encodeURIComponent(productId)}`),
+  forProduct: (slug: string, options: { page?: number; rating?: number; sortBy?: "newest" | "oldest" | "highest" | "lowest" } = {}) => {
+    const params = new URLSearchParams();
+    if (options.page) params.set("page", String(options.page));
+    if (options.rating) params.set("rating", String(options.rating));
+    if (options.sortBy) params.set("sortBy", options.sortBy);
+    const query = params.toString();
+    return apiRequest<{ success: boolean; data: {
+      reviews: (ProductReview & { customerName?: string })[];
+      averageRating: number;
+      total: number;
+      ratingDistribution: { rating: number; count: number; percentage: number }[];
+      pagination: { page: number; limit: number; total: number; totalPages: number };
+    } }>(`/products/${encodeURIComponent(slug)}/reviews${query ? `?${query}` : ""}`);
+  },
 };

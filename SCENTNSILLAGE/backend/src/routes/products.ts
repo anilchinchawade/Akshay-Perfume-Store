@@ -155,14 +155,58 @@ productsRouter.get("/slug/:slug", asyncHandler(async (req, res) => {
 productsRouter.get("/:slug/reviews", asyncHandler(async (req, res) => {
   const product = await Product.findOne({ slug: req.params.slug, isActive: true }).select("_id");
   if (!product) return res.status(404).json({ success: false, message: "Product not found." });
-  const reviews = await Review.find({ productId: product._id, status: "approved" }).populate("userId", "fullName").sort({ createdAt: -1 }).limit(50).lean();
-  const total = reviews.length;
-  const averageRating = total ? reviews.reduce((sum, review) => sum + review.rating, 0) / total : 0;
-  res.json({ success: true, data: { reviews: reviews.map((review: any) => ({
-    id: String(review._id), productId: String(review.productId), productName: "", productSlug: req.params.slug,
-    rating: review.rating, title: review.title, comment: review.comment, createdAt: review.createdAt,
-    status: review.status, customerName: review.userId?.fullName ?? "Customer",
-  })), averageRating, total } });
+
+  // Public storefront data is restricted to approved reviews. Summary statistics
+  // are calculated across ALL approved reviews, not just the current page.
+  const approvedFilter = { productId: product._id, status: "approved" };
+  const requestedPage = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 5));
+  const rating = Number(req.query.rating) || 0;
+  const sortBy = String(req.query.sortBy ?? "newest");
+  const sortMap: Record<string, SortSpec> = {
+    newest: { createdAt: -1 },
+    oldest: { createdAt: 1 },
+    highest: { rating: -1, createdAt: -1 },
+    lowest: { rating: 1, createdAt: -1 },
+  };
+  const reviewFilter: Record<string, any> = { ...approvedFilter };
+  if (rating >= 1 && rating <= 5) reviewFilter.rating = rating;
+
+  const [distributionRows, filteredTotal] = await Promise.all([
+    Review.aggregate([
+      { $match: approvedFilter },
+      { $group: { _id: "$rating", count: { $sum: 1 }, ratingTotal: { $sum: "$rating" } } },
+      { $sort: { _id: -1 } },
+    ]),
+    Review.countDocuments(reviewFilter),
+  ]);
+
+  const total = distributionRows.reduce((sum: number, row: any) => sum + row.count, 0);
+  const ratingTotal = distributionRows.reduce((sum: number, row: any) => sum + row.ratingTotal, 0);
+  const averageRating = total ? ratingTotal / total : 0;
+  const ratingDistribution = [5, 4, 3, 2, 1].map(value => {
+    const row = distributionRows.find((item: any) => item._id === value);
+    const count = row?.count ?? 0;
+    return { rating: value, count, percentage: total ? Math.round((count / total) * 100) : 0 };
+  });
+
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(filteredTotal / limit)));
+  const reviews = await Review.find(reviewFilter)
+    .populate("userId", "fullName")
+    .sort(sortMap[sortBy] ?? sortMap.newest)
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .lean();
+
+  res.json({ success: true, data: {
+    reviews: reviews.map((review: any) => ({
+      id: String(review._id), productId: String(review.productId), productName: "", productSlug: req.params.slug,
+      rating: review.rating, title: review.title, comment: review.comment, createdAt: review.createdAt,
+      customerName: review.userId?.fullName ?? "Customer",
+    })),
+    averageRating: Number(averageRating.toFixed(1)), total, ratingDistribution,
+    pagination: { page, limit, total: filteredTotal, totalPages: Math.ceil(filteredTotal / limit) },
+  } });
 }));
 
 productsRouter.get("/:slug", asyncHandler(async (req, res) => {

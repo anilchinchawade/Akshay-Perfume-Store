@@ -1,0 +1,34 @@
+SCENTNSILLAGE - Phase 12.3: Storefront Review Display Enhancements
+
+Apply this patch AFTER Phase 12.2 (Advanced Admin Review Management).
+The patch contains only changed files. It does not replace the complete project.
+
+Files included:
+- backend/src/routes/products.ts
+- backend/src/routes/users.ts
+- frontend/src/features/reviews/services/reviewService.ts
+- frontend/src/features/reviews/pages/MyReviewsPage.tsx
+- frontend/src/features/products/pages/ProductDetailPage.tsx
+
+Changes:
+1. Product review summary is calculated from all approved reviews, not only the visible page.
+2. Adds average rating, total approved review count, and 5-to-1 star distribution with counts and percentages.
+3. Adds rating filter, sort options (newest, oldest, highest, lowest), and pagination (5 reviews per page by default; API permits up to 20).
+4. Public product review endpoint returns approved reviews only.
+5. My Reviews response no longer returns moderation status, and the page displays only the submitted review details and submission date.
+6. Rejected reviews remain excluded from My Reviews. Admin moderation data is unchanged.
+
+Apply:
+Extract the ZIP into the SCENTNSILLAGE project root and choose Replace files when prompted.
+
+Build checks to run on the local project:
+Backend:
+  cd backend
+  npm run build
+Frontend:
+  cd ..\frontend
+  npm run build
+
+Then test a product with approved reviews, a product with no approved reviews, each star filter,
+all sort choices, pagination, and My Account > My Reviews using pending/approved/rejected records.
+The local full builds and live MongoDB workflow tests were not run while preparing this patch.

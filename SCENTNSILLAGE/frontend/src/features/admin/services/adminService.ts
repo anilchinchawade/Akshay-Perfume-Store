@@ -43,7 +43,8 @@ export interface AdminUpiSubmission {
   createdAt: string;
   reviewedAt?: string;
 }
-export interface AdminReview { _id: string; rating: number; title: string; comment: string; status: string; createdAt: string; userId?: { fullName?: string; email?: string }; productId?: { name?: string; brand?: string }; }
+export interface AdminReview { _id: string; rating: number; title: string; comment: string; status: "pending" | "approved" | "rejected" | "hidden"; createdAt: string; moderationHistory?: { status: string; note?: string; changedAt: string; changedBy?: { fullName?: string; email?: string } }[]; userId?: { fullName?: string; email?: string }; productId?: { name?: string; brand?: string }; }
+export interface AdminReviewStats { total: number; pending: number; approved: number; rejected: number; hidden: number; averageRating: number; approvedCount: number; ratingBreakdown: Record<number, number>; }
 export interface AdminCustomer { _id: string; fullName: string; email: string; phone?: string; isActive: boolean; createdAt: string; }
 
 export interface AdminReturnRequest {
@@ -90,8 +91,12 @@ export const adminService = {
   markCodPaid: (id: string) => apiRequest<ApiResult<{ order: AdminOrder }>>(`/admin/orders/${encodeURIComponent(id)}/cod-collection`, { method: "PATCH", body: { confirmCollection: true } }),
   upiSubmissions: (status: "pending" | "approved" | "rejected") => apiRequest<ApiResult<{ submissions: AdminUpiSubmission[] }>>(`/admin/upi-submissions?status=${status}`),
   reviewUpiSubmission: (id: string, decision: "approve" | "reject", rejectionReason?: string) => apiRequest<ApiResult<{ submission: AdminUpiSubmission }>>(`/admin/upi-submissions/${encodeURIComponent(id)}/review`, { method: "PATCH", body: { decision, rejectionReason } }),
-  reviews: (status = "pending") => apiRequest<ApiResult<{ reviews: AdminReview[] }>>(`/admin/reviews?status=${status}`),
-  moderateReview: (id: string, status: "approved" | "rejected") => apiRequest<ApiResult<{ review: AdminReview }>>(`/admin/reviews/${id}`, { method: "PATCH", body: { status } }),
+  reviews: (params: { status?: string; rating?: number | ""; search?: string; sort?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => { if (value !== undefined && value !== "") query.set(key, String(value)); });
+    return apiRequest<ApiResult<{ reviews: AdminReview[]; pagination: { page: number; pages: number; total: number }; stats: AdminReviewStats }>>(`/admin/reviews?${query.toString()}`);
+  },
+  moderateReview: (id: string, status: "approved" | "rejected" | "hidden", note = "") => apiRequest<ApiResult<{ review: AdminReview }>>(`/admin/reviews/${encodeURIComponent(id)}`, { method: "PATCH", body: { status, note } }),
   customers: (search = "") => apiRequest<ApiResult<{ customers: AdminCustomer[] }>>(`/admin/customers?search=${encodeURIComponent(search)}`),
   returnRequests: (status?: AdminReturnRequest["status"]) => apiRequest<ApiResult<{ requests: AdminReturnRequest[]; pagination: { page: number; pages: number; total: number } }>>(`/admin/returns${status ? `?status=${status}` : ""}`),
   reviewReturnRequest: (id: string, decision: "under_review" | "approve" | "reject", adminNote: string) => apiRequest<ApiResult<{ returnRequest: AdminReturnRequest }>>(`/admin/returns/${encodeURIComponent(id)}/review`, { method: "PATCH", body: { decision, adminNote } }),

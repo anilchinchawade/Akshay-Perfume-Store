@@ -26,10 +26,17 @@ export function ProductDetailPage() {
   const [selectedImage, setSelectedImage] = useState(0);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [recentSlugs, setRecentSlugs] = useState<string[]>([]);
+  const [reviewPage, setReviewPage] = useState(1);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewSort, setReviewSort] = useState<"newest" | "oldest" | "highest" | "lowest">("newest");
   const { data: product, isLoading, isError } = useQuery({ queryKey: ["product", slug], queryFn: () => productService.getProductBySlug(slug) });
   const isSaved = useAppSelector(state => state.wishlist.items.some(item => item.productId === product?.id));
   const { data: related = [] } = useQuery({ queryKey: ["similar-products", product?.id], queryFn: () => product ? productService.getSimilarProducts(product) : Promise.resolve([]), enabled: Boolean(product) });
-  const { data: reviewData } = useQuery({ queryKey:["product-reviews",slug], queryFn:()=>reviewService.forProduct(slug), enabled:Boolean(product) });
+  const { data: reviewData, isLoading: reviewsLoading } = useQuery({
+    queryKey: ["product-reviews", slug, reviewPage, reviewRating, reviewSort],
+    queryFn: () => reviewService.forProduct(slug, { page: reviewPage, rating: reviewRating, sortBy: reviewSort }),
+    enabled: Boolean(product),
+  });
 
   useEffect(() => {
     if (!product) return;
@@ -72,7 +79,38 @@ export function ProductDetailPage() {
     </section>
     <section className="border-t border-ink/10 py-16"><FragrancePyramid notes={product.notes}/></section>
     <section className="border-t border-ink/10 py-14"><p className="eyebrow">Know your fragrance</p><h2 className="mt-2 font-display text-3xl">The details</h2><div className="mt-6 grid grid-cols-2 gap-5 sm:grid-cols-4"><Attribute label="Concentration" value={product.concentration}/><Attribute label="Longevity" value={product.longevity}/><Attribute label="Sillage" value={product.sillage}/><Attribute label="Occasion" value={product.occasion.join(", ")}/><Attribute label="Season" value={product.season.join(", ")}/><Attribute label="Gender" value={product.gender}/><Attribute label="Scent family" value={product.scentFamily.join(", ")}/></div></section>
-    <section className="border-t border-ink/10 py-14"><div className="grid gap-8 lg:grid-cols-[1fr_420px]"><div><p className="eyebrow">Customer impressions</p><h2 className="mt-2 font-display text-3xl">Reviews {reviewData?.data.total ? `(${reviewData.data.total})` : ""}</h2>{reviewData?.data.reviews?.length ? <div className="mt-6 space-y-6">{reviewData.data.reviews.map(review=><article key={review.id} className="border-b border-ink/10 pb-5"><p className="text-sm font-semibold">{review.title}</p><p className="mt-2 text-sm leading-6 text-muted">{review.comment}</p><p className="mt-2 text-xs text-muted">{review.rating}/5 · {new Date(review.createdAt).toLocaleDateString("en-IN")}</p></article>)}</div> : <p className="mt-4 text-sm text-muted">Be the first to share your impression of this fragrance.</p>}</div><ReviewForm productId={product.id}/></div></section>
+    <section className="border-t border-ink/10 py-14">
+      <div className="grid gap-8 lg:grid-cols-[1fr_420px]">
+        <div>
+          <p className="eyebrow">Customer impressions</p>
+          <h2 className="mt-2 font-display text-3xl">Customer reviews ({reviewData?.data.total ?? 0})</h2>
+          {reviewData && <div className="mt-6 grid gap-6 border-y border-ink/10 py-6 sm:grid-cols-[180px_1fr]">
+            <div className="text-center sm:text-left">
+              <p className="font-display text-5xl">{reviewData.data.averageRating.toFixed(1)}</p>
+              <div className="mt-2 flex justify-center gap-1 text-gold sm:justify-start" aria-label={`${reviewData.data.averageRating.toFixed(1)} out of 5 stars`}>
+                {Array.from({ length: 5 }, (_, index) => <Star key={index} size={15} className={index < Math.round(reviewData.data.averageRating) ? "fill-gold" : ""}/>) }
+              </div>
+              <p className="mt-2 text-xs text-muted">Based on {reviewData.data.total} approved {reviewData.data.total === 1 ? "review" : "reviews"}</p>
+            </div>
+            <div className="space-y-2">
+              {reviewData.data.ratingDistribution.map(item => <button key={item.rating} type="button" onClick={() => { setReviewRating(reviewRating === item.rating ? 0 : item.rating); setReviewPage(1); }} aria-pressed={reviewRating === item.rating} className={`grid w-full grid-cols-[42px_1fr_34px] items-center gap-3 text-xs ${reviewRating === item.rating ? "font-semibold text-ink" : "text-muted"}`}>
+                <span>{item.rating} stars</span><span className="h-2 overflow-hidden bg-ink/10"><span className="block h-full bg-gold" style={{ width: `${item.percentage}%` }}/></span><span className="text-right tabular-nums">{item.count}</span>
+              </button>)}
+            </div>
+          </div>}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-muted">{reviewRating ? `Showing ${reviewRating}-star reviews` : "All approved customer reviews"}</p>
+            <div className="flex items-center gap-2 text-xs"><label htmlFor="review-sort" className="text-muted">Sort by</label><select id="review-sort" value={reviewSort} onChange={event => { setReviewSort(event.target.value as typeof reviewSort); setReviewPage(1); }} className="border border-ink/20 bg-transparent px-2 py-2"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="highest">Highest rating</option><option value="lowest">Lowest rating</option></select></div>
+          </div>
+          {reviewsLoading ? <p className="mt-6 text-sm text-muted">Loading reviews…</p> : reviewData?.data.reviews?.length ? <div className="mt-5 space-y-5">{reviewData.data.reviews.map(review => <article key={review.id} className="border-b border-ink/10 pb-5">
+            <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex gap-1 text-gold" aria-label={`${review.rating} out of 5 stars`}>{Array.from({ length: 5 }, (_, index) => <Star key={index} size={13} className={index < review.rating ? "fill-gold" : ""}/>)}</div><p className="text-xs text-muted">{new Date(review.createdAt).toLocaleDateString("en-IN")}</p></div>
+            <h3 className="mt-3 text-sm font-semibold">{review.title}</h3><p className="mt-2 text-sm leading-6 text-muted">{review.comment}</p><p className="mt-3 text-xs text-muted">Verified customer · {review.customerName ?? "Customer"}</p>
+          </article>)}</div> : <p className="mt-5 border border-ink/10 p-5 text-sm text-muted">{reviewRating ? "No approved reviews match this rating yet." : "Be the first to share your impression of this fragrance."}</p>}
+          {reviewData && reviewData.data.pagination.totalPages > 1 && <div className="mt-6 flex items-center justify-between"><button type="button" disabled={reviewPage <= 1} onClick={() => setReviewPage(page => Math.max(1, page - 1))} className="border border-ink/20 px-4 py-2 text-xs disabled:opacity-40">Previous</button><span className="text-xs text-muted">Page {reviewData.data.pagination.page} of {reviewData.data.pagination.totalPages}</span><button type="button" disabled={reviewPage >= reviewData.data.pagination.totalPages} onClick={() => setReviewPage(page => page + 1)} className="border border-ink/20 px-4 py-2 text-xs disabled:opacity-40">Next</button></div>}
+        </div>
+        <ReviewForm productId={product.id}/>
+      </div>
+    </section>
     {related.length > 0 && <section className="border-t border-ink/10 py-16"><p className="eyebrow">You may also love</p><h2 className="mt-2 font-display text-3xl">Similar fragrances</h2><div className="mt-8 grid grid-cols-2 gap-5 md:grid-cols-4">{related.map(item => <ProductCard key={item.id} product={item}/>)}</div></section>}
     {recentSlugs.length > 0 && <section className="border-t border-ink/10 py-16"><p className="eyebrow">A second look</p><h2 className="mt-2 font-display text-3xl">Recently viewed</h2><div className="mt-8 grid grid-cols-2 gap-5 md:grid-cols-4">{catalogue.filter(item => recentSlugs.includes(item.slug)).map(item => <ProductCard key={item.id} product={item}/>)}</div></section>}
     {zoomOpen && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/90 p-5" role="dialog" aria-modal="true" aria-label="Product image zoom" onClick={() => setZoomOpen(false)}><button type="button" className="absolute right-6 top-6 text-sm text-white underline" onClick={() => setZoomOpen(false)}>Close</button><img src={image} alt={product.images[selectedImage]?.alt ?? product.name} className="max-h-[88vh] max-w-full object-contain"/></div>}
