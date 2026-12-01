@@ -3,6 +3,7 @@ import { Product } from "../models/Product.js";
 import { Review } from "../models/Review.js";
 import { Collection } from "../models/Collection.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { optionalAuth } from "../middleware/auth.js";
 
 export const productsRouter = Router();
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -152,7 +153,7 @@ productsRouter.get("/slug/:slug", asyncHandler(async (req, res) => {
   res.json({ success: true, data: { product: withEffectivePricing(product) } });
 }));
 
-productsRouter.get("/:slug/reviews", asyncHandler(async (req, res) => {
+productsRouter.get("/:slug/reviews", optionalAuth, asyncHandler(async (req, res) => {
   const product = await Product.findOne({ slug: req.params.slug, isActive: true }).select("_id");
   if (!product) return res.status(404).json({ success: false, message: "Product not found." });
 
@@ -168,6 +169,7 @@ productsRouter.get("/:slug/reviews", asyncHandler(async (req, res) => {
     oldest: { createdAt: 1 },
     highest: { rating: -1, createdAt: -1 },
     lowest: { rating: 1, createdAt: -1 },
+    helpful: { helpfulCount: -1, createdAt: -1 },
   };
   const reviewFilter: Record<string, any> = { ...approvedFilter };
   if (rating >= 1 && rating <= 5) reviewFilter.rating = rating;
@@ -203,6 +205,8 @@ productsRouter.get("/:slug/reviews", asyncHandler(async (req, res) => {
       id: String(review._id), productId: String(review.productId), productName: "", productSlug: req.params.slug,
       rating: review.rating, title: review.title, comment: review.comment, createdAt: review.createdAt,
       customerName: review.userId?.fullName ?? "Customer",
+      helpfulCount: review.helpfulCount ?? 0,
+      isHelpful: Boolean(req.auth && (review.helpfulBy ?? []).some((id: any) => String(id) === req.auth!.userId)),
     })),
     averageRating: Number(averageRating.toFixed(1)), total, ratingDistribution,
     pagination: { page, limit, total: filteredTotal, totalPages: Math.ceil(filteredTotal / limit) },

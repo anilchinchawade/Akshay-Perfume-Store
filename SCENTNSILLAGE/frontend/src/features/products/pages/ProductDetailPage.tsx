@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { Check, ShieldCheck, Star, Heart } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ShieldCheck, Star, Heart, ThumbsUp } from "lucide-react";
 import { Container } from "@/components/common/Container";
 import { Button } from "@/components/common/Button";
 import { FragrancePyramid } from "@/features/products/components/FragrancePyramid";
@@ -22,16 +22,25 @@ const RECENT_KEY = "scentnsillage-recent-products";
 export function ProductDetailPage() {
   const { slug = "" } = useParams();
   const dispatch = useAppDispatch();
+  const queryClient = useQueryClient();
+  const authStatus = useAppSelector(state => state.auth.status);
   const [selectedVariantId, setSelectedVariantId] = useState("");
   const [selectedImage, setSelectedImage] = useState(0);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [recentSlugs, setRecentSlugs] = useState<string[]>([]);
   const [reviewPage, setReviewPage] = useState(1);
   const [reviewRating, setReviewRating] = useState(0);
-  const [reviewSort, setReviewSort] = useState<"newest" | "oldest" | "highest" | "lowest">("newest");
+  const [reviewSort, setReviewSort] = useState<"newest" | "oldest" | "highest" | "lowest" | "helpful">("newest");
   const { data: product, isLoading, isError } = useQuery({ queryKey: ["product", slug], queryFn: () => productService.getProductBySlug(slug) });
   const isSaved = useAppSelector(state => state.wishlist.items.some(item => item.productId === product?.id));
   const { data: related = [] } = useQuery({ queryKey: ["similar-products", product?.id], queryFn: () => product ? productService.getSimilarProducts(product) : Promise.resolve([]), enabled: Boolean(product) });
+  const reportMutation = useMutation({
+    mutationFn: ({ reviewId, reason, details }: { reviewId: string; reason: string; details: string }) => reviewService.report(reviewId, { reason, details }),
+  });
+  const helpfulMutation = useMutation({
+    mutationFn: (reviewId: string) => reviewService.markHelpful(reviewId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["product-reviews", slug] }),
+  });
   const { data: reviewData, isLoading: reviewsLoading } = useQuery({
     queryKey: ["product-reviews", slug, reviewPage, reviewRating, reviewSort],
     queryFn: () => reviewService.forProduct(slug, { page: reviewPage, rating: reviewRating, sortBy: reviewSort }),
@@ -100,11 +109,25 @@ export function ProductDetailPage() {
           </div>}
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-muted">{reviewRating ? `Showing ${reviewRating}-star reviews` : "All approved customer reviews"}</p>
-            <div className="flex items-center gap-2 text-xs"><label htmlFor="review-sort" className="text-muted">Sort by</label><select id="review-sort" value={reviewSort} onChange={event => { setReviewSort(event.target.value as typeof reviewSort); setReviewPage(1); }} className="border border-ink/20 bg-transparent px-2 py-2"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="highest">Highest rating</option><option value="lowest">Lowest rating</option></select></div>
+            <div className="flex items-center gap-2 text-xs"><label htmlFor="review-sort" className="text-muted">Sort by</label><select id="review-sort" value={reviewSort} onChange={event => { setReviewSort(event.target.value as typeof reviewSort); setReviewPage(1); }} className="border border-ink/20 bg-transparent px-2 py-2"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="highest">Highest rating</option><option value="lowest">Lowest rating</option><option value="helpful">Most helpful</option></select></div>
           </div>
           {reviewsLoading ? <p className="mt-6 text-sm text-muted">Loading reviews…</p> : reviewData?.data.reviews?.length ? <div className="mt-5 space-y-5">{reviewData.data.reviews.map(review => <article key={review.id} className="border-b border-ink/10 pb-5">
             <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex gap-1 text-gold" aria-label={`${review.rating} out of 5 stars`}>{Array.from({ length: 5 }, (_, index) => <Star key={index} size={13} className={index < review.rating ? "fill-gold" : ""}/>)}</div><p className="text-xs text-muted">{new Date(review.createdAt).toLocaleDateString("en-IN")}</p></div>
             <h3 className="mt-3 text-sm font-semibold">{review.title}</h3><p className="mt-2 text-sm leading-6 text-muted">{review.comment}</p><p className="mt-3 text-xs text-muted">Verified customer · {review.customerName ?? "Customer"}</p>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              {authStatus === "authenticated" ? <button type="button" disabled={helpfulMutation.isPending} onClick={() => helpfulMutation.mutate(review.id)} aria-pressed={Boolean(review.isHelpful)} className={`inline-flex items-center gap-2 border px-3 py-2 text-xs transition ${review.isHelpful ? "border-gold bg-gold/10 text-ink" : "border-ink/15 text-muted hover:border-gold hover:text-ink"}`}><ThumbsUp size={14} className={review.isHelpful ? "fill-current" : ""}/>{review.isHelpful ? "Helpful" : "Was this helpful?"} · {review.helpfulCount ?? 0}</button> : <Link to="/login" className="inline-flex items-center gap-2 border border-ink/15 px-3 py-2 text-xs text-muted hover:border-gold hover:text-ink"><ThumbsUp size={14}/>Sign in to vote · {review.helpfulCount ?? 0}</Link>}
+              {authStatus === "authenticated" && <button type="button" onClick={() => {
+                const reason = window.prompt("Report reason: spam, offensive, fake, irrelevant, conflict_of_interest, other");
+                if (!reason) return;
+                const normalized = reason.trim().toLowerCase();
+                if (!["spam", "offensive", "fake", "irrelevant", "conflict_of_interest", "other"].includes(normalized)) { window.alert("Please enter one of the listed report reasons."); return; }
+                const details = window.prompt("Additional details (optional, max 500 characters):") ?? "";
+                reportMutation.mutate({ reviewId: review.id, reason: normalized, details });
+              }} disabled={reportMutation.isPending} className="text-xs text-muted underline hover:text-ink">Report review</button>}
+              {reportMutation.isError && <span className="text-xs text-red-700">{(reportMutation.error as Error).message || "Could not submit report."}</span>}
+              {reportMutation.isSuccess && <span className="text-xs text-sage">Report submitted for review.</span>}
+              {helpfulMutation.isError && <span className="text-xs text-red-700">Could not save your vote. Please try again.</span>}
+            </div>
           </article>)}</div> : <p className="mt-5 border border-ink/10 p-5 text-sm text-muted">{reviewRating ? "No approved reviews match this rating yet." : "Be the first to share your impression of this fragrance."}</p>}
           {reviewData && reviewData.data.pagination.totalPages > 1 && <div className="mt-6 flex items-center justify-between"><button type="button" disabled={reviewPage <= 1} onClick={() => setReviewPage(page => Math.max(1, page - 1))} className="border border-ink/20 px-4 py-2 text-xs disabled:opacity-40">Previous</button><span className="text-xs text-muted">Page {reviewData.data.pagination.page} of {reviewData.data.pagination.totalPages}</span><button type="button" disabled={reviewPage >= reviewData.data.pagination.totalPages} onClick={() => setReviewPage(page => page + 1)} className="border border-ink/20 px-4 py-2 text-xs disabled:opacity-40">Next</button></div>}
         </div>

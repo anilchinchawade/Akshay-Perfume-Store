@@ -1,0 +1,49 @@
+SCENTNSILLAGE – PHASE 12.4
+Customer Review Engagement Features
+
+FEATURES
+1. Customers signed in to their account can mark an approved review as helpful.
+2. A customer can remove their own helpful vote by clicking the same control again.
+3. A customer cannot vote on their own review.
+4. Each customer can have at most one active helpful vote per review.
+5. Helpful vote count is shown on each approved storefront review.
+6. Signed-in customers see whether they have already voted.
+7. Guests can see helpful counts and are prompted to sign in before voting.
+8. Storefront reviews can be sorted by Most helpful.
+9. Pending, rejected, and hidden reviews remain excluded from storefront lists and voting.
+
+BACKEND API
+POST /api/v1/reviews/:reviewId/helpful
+Authentication: required (sns_access cookie)
+Behavior: toggles the signed-in customer's helpful vote.
+Success response data: { helpfulCount, isHelpful }
+
+IMPLEMENTATION NOTES
+- Vote updates use conditional MongoDB updates ($addToSet/$pull and $inc), compatible with standalone MongoDB.
+- Voter IDs are never returned by the public product reviews API.
+- Public review data remains limited to approved reviews.
+- Existing review documents need no manual migration; missing helpfulCount/helpfulBy values are handled as zero/empty when read and initialized on the first vote.
+- Helpful votes are not ratings and do not change product average rating or review count.
+
+PATCH APPLICATION
+Apply this patch after Phase 12.3. Extract the ZIP into the SCENTNSILLAGE project root and replace the six matching files.
+
+LOCAL BUILD
+Backend:
+  cd backend
+  npm run build
+Frontend:
+  cd frontend
+  npm run build
+
+MANUAL TESTING
+1. Open a product with at least one approved review as a guest. Confirm helpful counts are visible and voting asks the customer to sign in.
+2. Sign in as a customer and click “Was this helpful?” on another customer's approved review. Confirm count increases by one and the button indicates the active vote.
+3. Click the button again. Confirm the vote is removed and count decreases by one.
+4. Refresh the page. Confirm the signed-in customer's vote state is retained.
+5. Try voting on your own approved review. The API should reject it with HTTP 403.
+6. Change sorting to “Most helpful”. Confirm higher helpful counts appear first.
+7. Confirm pending/rejected/hidden reviews are not displayed and cannot receive votes.
+8. Confirm helpful voting does not change product average rating or total review count.
+
+The source files passed TypeScript/TSX syntax transpilation checks. Full npm builds and live MongoDB tests were not run in the preparation environment; run the build and workflow checks locally.

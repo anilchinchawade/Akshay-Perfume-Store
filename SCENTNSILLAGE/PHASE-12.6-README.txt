@@ -1,0 +1,61 @@
+SCENTNSILLAGE – Phase 12.6: Review Analytics and Insights
+
+PATCH CONTENTS (copy/overwrite preserving folder structure)
+Backend:
+- backend/src/routes/admin.ts (adds GET /api/v1/admin/review-analytics)
+Frontend:
+- frontend/src/features/admin/services/adminService.ts (analytics response types and API method)
+- frontend/src/features/admin/components/AdminLayout.tsx (Review analytics navigation)
+- frontend/src/app/router.tsx (admin analytics route)
+- frontend/src/features/admin/pages/AdminReviewAnalyticsPage.tsx (new analytics dashboard)
+
+FEATURES
+1. Date filters: last 30 days, last 90 days, last 12 months, and all time.
+2. Summary metrics: total reviews, approved reviews, average approved-review rating, moderation approval rate, and helpful votes.
+3. Review moderation status distribution: pending, approved, rejected, hidden.
+4. Approved-review rating distribution from 1 to 5 stars.
+5. Monthly review submission trend.
+6. Top five products by approved review volume and average rating.
+7. Top five approved reviews by helpful votes.
+8. Review abuse-report breakdown by reason and outcome (pending, under review, dismissed, actioned).
+9. Admin-only access; data is aggregated server-side. No customer personal details or voter IDs are exposed.
+10. No database migration, transaction, replica set, or additional package is required.
+
+API
+GET /api/v1/admin/review-analytics?range=30
+Allowed range values: 30, 90, 365, all
+
+NOTES ON METRICS
+- Average rating and rating distribution include approved reviews only.
+- Approval rate = approved / (approved + rejected + hidden); pending reviews are excluded.
+- Date filters use review/report creation dates. Helpful votes are summed for approved reviews created within the selected period because individual vote timestamps are not stored in the current schema.
+- All-time monthly trend is limited to the first 36 monthly buckets returned in chronological order.
+- Products without approved reviews in the selected period are not included in the top-products list.
+
+INSTALL
+Extract the ZIP into:
+D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE
+Allow overwrite of the listed files. Do not replace the entire project.
+
+BUILD
+Backend:
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+npm run build
+
+Frontend:
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+npm run build
+
+FUNCTIONAL TESTS
+1. Sign in as admin and open Admin > Review analytics.
+2. Confirm the page loads and summary values appear.
+3. Switch between 30 days, 90 days, 12 months, and all time; confirm the query refreshes.
+4. Compare rating distribution with the approved-review distribution in Admin > Reviews.
+5. Confirm pending/rejected/hidden reviews do not contribute to average rating or rating distribution.
+6. Confirm the monthly trend and top-products list show data when matching reviews exist.
+7. Cast helpful votes on approved reviews and confirm the helpful-vote metric / most-helpful list reflects the votes after refresh (for reviews created in the selected date range).
+8. Submit and resolve test review reports; confirm report reason/outcome counts update for the applicable date range.
+9. Confirm a non-admin customer cannot access the admin analytics endpoint or page.
+
+VALIDATION IN PREPARATION ENVIRONMENT
+TypeScript syntax transpilation checks passed for all five changed/new source files. Full backend/frontend builds and live MongoDB tests were not run here. Run both npm build commands locally before functional testing.

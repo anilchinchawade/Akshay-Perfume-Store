@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link } from "react-router-dom";
-import { LayoutDashboard, Package, ShoppingCart, Users, MessageSquare, Store, Layers, Wallet, RotateCcw } from "lucide-react";
+import { LayoutDashboard, Package, ShoppingCart, Users, MessageSquare, Store, Layers, Wallet, RotateCcw, Flag, BarChart3 } from "lucide-react";
 const links = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/admin/products", label: "Products", icon: Package },
@@ -8,7 +8,9 @@ const links = [
   { to: "/admin/returns", label: "Returns & Exchanges", icon: RotateCcw },
   { to: "/admin/upi-payments", label: "UPI Payments", icon: Wallet },
   { to: "/admin/customers", label: "Customers", icon: Users },
-  { to: "/admin/reviews", label: "Reviews", icon: MessageSquare }
+  { to: "/admin/reviews", label: "Reviews", icon: MessageSquare },
+  { to: "/admin/review-reports", label: "Review reports", icon: Flag },
+  { to: "/admin/review-analytics", label: "Review analytics", icon: BarChart3 }
 ];
 export function AdminLayout() {
   return <div className="min-h-screen bg-[#f7f5f0] text-[#242321]">

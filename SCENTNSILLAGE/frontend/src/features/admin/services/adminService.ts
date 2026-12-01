@@ -45,6 +45,16 @@ export interface AdminUpiSubmission {
 }
 export interface AdminReview { _id: string; rating: number; title: string; comment: string; status: "pending" | "approved" | "rejected" | "hidden"; createdAt: string; moderationHistory?: { status: string; note?: string; changedAt: string; changedBy?: { fullName?: string; email?: string } }[]; userId?: { fullName?: string; email?: string }; productId?: { name?: string; brand?: string }; }
 export interface AdminReviewStats { total: number; pending: number; approved: number; rejected: number; hidden: number; averageRating: number; approvedCount: number; ratingBreakdown: Record<number, number>; }
+
+export interface ReviewAnalytics {
+  range: string; generatedAt: string;
+  summary: { totalReviews: number; approvedReviews: number; pendingReviews: number; averageRating: number; approvalRate: number; helpfulVotes: number };
+  statusCounts: Record<string, number>; ratingBreakdown: Record<number, number>;
+  monthlyTrend: { year: number; month: number; submitted: number; averageRating: number }[];
+  topProducts: { productId: string; name?: string; brand?: string; reviewCount: number; averageRating: number }[];
+  helpfulReviews: { _id: string; rating: number; title: string; comment: string; helpfulCount: number; productId?: { name?: string; brand?: string } }[];
+  reportBreakdown: Record<string, Record<string, number>>;
+}
 export interface AdminCustomer { _id: string; fullName: string; email: string; phone?: string; isActive: boolean; createdAt: string; }
 
 export interface AdminReturnRequest {
@@ -97,6 +107,9 @@ export const adminService = {
     return apiRequest<ApiResult<{ reviews: AdminReview[]; pagination: { page: number; pages: number; total: number }; stats: AdminReviewStats }>>(`/admin/reviews?${query.toString()}`);
   },
   moderateReview: (id: string, status: "approved" | "rejected" | "hidden", note = "") => apiRequest<ApiResult<{ review: AdminReview }>>(`/admin/reviews/${encodeURIComponent(id)}`, { method: "PATCH", body: { status, note } }),
+  reviewReports: (status = "pending") => apiRequest<ApiResult<{ reports: any[]; pagination: { page: number; pages: number; total: number }; stats: Record<string, number> }>>(`/admin/review-reports?status=${encodeURIComponent(status)}`),
+  reviewAnalytics: (range: "30" | "90" | "365" | "all" = "30") => apiRequest<ApiResult<ReviewAnalytics>>(`/admin/review-analytics?range=${range}`),
+  reviewReportAction: (id: string, decision: "under_review" | "dismiss" | "hide" | "reject", adminNote: string) => apiRequest<ApiResult<{ report: any }>>(`/admin/review-reports/${encodeURIComponent(id)}`, { method: "PATCH", body: { decision, adminNote } }),
   customers: (search = "") => apiRequest<ApiResult<{ customers: AdminCustomer[] }>>(`/admin/customers?search=${encodeURIComponent(search)}`),
   returnRequests: (status?: AdminReturnRequest["status"]) => apiRequest<ApiResult<{ requests: AdminReturnRequest[]; pagination: { page: number; pages: number; total: number } }>>(`/admin/returns${status ? `?status=${status}` : ""}`),
   reviewReturnRequest: (id: string, decision: "under_review" | "approve" | "reject", adminNote: string) => apiRequest<ApiResult<{ returnRequest: AdminReturnRequest }>>(`/admin/returns/${encodeURIComponent(id)}/review`, { method: "PATCH", body: { decision, adminNote } }),

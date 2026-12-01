@@ -1,0 +1,64 @@
+SCENTNSILLAGE – Phase 12.5: Review Reporting and Abuse Management
+
+PATCH CONTENTS (copy/overwrite preserving folder structure)
+Backend:
+- src/models/ReviewReport.ts (new report model)
+- src/routes/reviews.ts (customer report submission and own-report listing endpoints)
+- src/routes/admin.ts (admin report queue and investigation/action endpoints)
+Frontend:
+- src/features/reviews/services/reviewService.ts
+- src/features/products/pages/ProductDetailPage.tsx
+- src/features/admin/services/adminService.ts
+- src/features/admin/components/AdminLayout.tsx
+- src/features/admin/pages/AdminReviewReportsPage.tsx (new admin page)
+- src/app/router.tsx
+
+FEATURES
+1. Signed-in customers can report an approved review using one of six reasons: spam, offensive, fake/misleading, irrelevant, conflict of interest, or other.
+2. Optional report details are limited to 500 characters.
+3. A customer cannot report their own review. A unique MongoDB index prevents duplicate reports by the same customer for the same review.
+4. Reporting does not automatically hide a review.
+5. Admin navigation adds Admin > Review reports with pending, under investigation, dismissed, and actioned queues.
+6. Admin can investigate, dismiss, uphold and hide, or uphold and reject a reported review. Internal notes are limited to 500 characters.
+7. Hiding/rejecting a review adds an entry to the existing moderation history and recalculates the product rating and approved review count.
+8. GET /api/v1/reviews/my-reports is provided for the signed-in customer's own report history (admin notes are not exposed).
+
+API QUICK REFERENCE
+POST /api/v1/reviews/:reviewId/report
+Body: { "reason": "spam", "details": "Optional explanation" }
+GET /api/v1/reviews/my-reports
+GET /api/v1/admin/review-reports?status=pending
+PATCH /api/v1/admin/review-reports/:id
+Body decision values: under_review | dismiss | hide | reject
+Example: { "decision": "hide", "adminNote": "The review violates the review policy." }
+
+INSTALL
+Extract this ZIP into:
+D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE
+Allow overwrite of the listed files. Do not replace the entire project.
+
+BUILD
+Backend:
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+npm run build
+
+Frontend:
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+npm run build
+
+FUNCTIONAL TESTS
+1. Sign in as a customer and open a product with approved reviews.
+2. Click Report review. Try each valid reason; optionally add details.
+3. Confirm a success message appears. Try reporting the same review again; expect HTTP 409.
+4. Try to report your own review through the API; expect HTTP 403.
+5. Open Admin > Review reports. Confirm the report appears in Pending.
+6. Select Investigate and confirm it moves to Under investigation.
+7. Dismiss a test report and confirm it appears under Dismissed without changing the review.
+8. For another test report, uphold and hide the review. Confirm it disappears from public reviews and product rating/count are recalculated.
+9. Repeat with uphold and reject; confirm rejected reviews remain invisible to customers.
+10. Confirm Admin > Reviews still shows moderation history.
+
+NOTES
+- No database transaction or replica set is required; the implementation uses normal MongoDB document operations.
+- Existing reviews need no migration. The ReviewReport collection and its indexes are created by Mongoose when the model is first used (depending on the project's autoIndex configuration).
+- TypeScript syntax transpilation checks passed for all nine changed/new source files in the preparation environment. Full backend/frontend builds and live MongoDB functional tests were not run here; run the commands above locally.

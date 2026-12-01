@@ -10,6 +10,8 @@ export interface ProductReview {
   comment: string;
   createdAt: string;
   status: "pending" | "approved" | "rejected";
+  helpfulCount?: number;
+  isHelpful?: boolean;
 }
 
 export type MySubmittedReview = Omit<ProductReview, "status">;
@@ -27,7 +29,10 @@ export const reviewService = {
     apiRequest<{ success: boolean; data: { review: ProductReview } }>("/reviews", { method: "POST", body: payload }),
   eligibility: (productId: string) =>
     apiRequest<{ success: boolean; data: ReviewEligibility }>(`/reviews/eligibility/${encodeURIComponent(productId)}`),
-  forProduct: (slug: string, options: { page?: number; rating?: number; sortBy?: "newest" | "oldest" | "highest" | "lowest" } = {}) => {
+  report: (reviewId: string, payload: { reason: string; details?: string }) => apiRequest<{ success: boolean; data: { report: { id: string; status: string } } }>(`/reviews/${encodeURIComponent(reviewId)}/report`, { method: "POST", body: payload }),
+  myReports: () => apiRequest<{ success: boolean; data: { reports: { id: string; reason: string; status: string; createdAt: string }[] } }>("/reviews/my-reports"),
+  markHelpful: (reviewId: string) => apiRequest<{ success: boolean; data: { helpfulCount: number; isHelpful: boolean } }>(`/reviews/${encodeURIComponent(reviewId)}/helpful`, { method: "POST" }),
+  forProduct: (slug: string, options: { page?: number; rating?: number; sortBy?: "newest" | "oldest" | "highest" | "lowest" | "helpful" } = {}) => {
     const params = new URLSearchParams();
     if (options.page) params.set("page", String(options.page));
     if (options.rating) params.set("rating", String(options.rating));

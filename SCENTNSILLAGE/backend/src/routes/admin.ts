@@ -6,6 +6,7 @@ import { User } from "../models/User.js";
 import { Product } from "../models/Product.js";
 import { Collection } from "../models/Collection.js";
 import { Review } from "../models/Review.js";
+import { ReviewReport } from "../models/ReviewReport.js";
 import { Order } from "../models/Order.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import { createCustomerOrderNotification, createCustomerReturnNotification, createCustomerReturnSettlementNotification } from "../utils/customerNotifications.js";
@@ -871,4 +872,88 @@ adminRouter.delete("/collections/:id", asyncHandler(async (req, res) => {
   const collection = await Collection.findByIdAndDelete(req.params.id);
   if (!collection) return res.status(404).json({ success: false, message: "Collection not found." });
   res.json({ success: true, data: { collection } });
+}));
+
+
+// Phase 12.5: review abuse reports.
+adminRouter.get("/review-reports", asyncHandler(async (req, res) => {
+  const status = z.enum(["pending", "under_review", "dismissed", "actioned"]).optional().parse(req.query.status);
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+  const filter: Record<string, any> = {}; if (status) filter.status = status;
+  const [reports, total, grouped] = await Promise.all([
+    ReviewReport.find(filter).populate("reviewId", "rating title comment status userId").populate("reviewId.userId", "fullName email").populate("productId", "name brand slug").populate("reporterId", "fullName email").populate("reviewedBy", "fullName email").sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    ReviewReport.countDocuments(filter), ReviewReport.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
+  ]);
+  const counts = Object.fromEntries(grouped.map((x: any) => [x._id, x.count]));
+  res.json({ success: true, data: { reports, pagination: { page, limit, total, pages: Math.ceil(total / limit) }, stats: { pending: counts.pending ?? 0, under_review: counts.under_review ?? 0, dismissed: counts.dismissed ?? 0, actioned: counts.actioned ?? 0 } } });
+}));
+
+adminRouter.patch("/review-reports/:id", asyncHandler(async (req, res) => {
+  const input = z.object({ decision: z.enum(["under_review", "dismiss", "hide", "reject"]), adminNote: z.string().trim().max(500).default("") }).parse(req.body);
+  if (!mongoose.Types.ObjectId.isValid(String(req.params.id))) return res.status(404).json({ success: false, message: "Report not found." });
+  const report = await ReviewReport.findById(req.params.id);
+  if (!report) return res.status(404).json({ success: false, message: "Report not found." });
+  if (["dismissed", "actioned"].includes(report.status)) return res.status(409).json({ success: false, message: "This report has already been resolved." });
+  if (input.decision === "under_review") {
+    report.status = "under_review"; report.adminNote = input.adminNote; report.reviewedBy = req.auth!.userId as any; report.reviewedAt = new Date(); await report.save();
+    return res.json({ success: true, data: { report } });
+  }
+  if (input.decision === "dismiss") {
+    report.status = "dismissed"; report.action = "none";
+  } else {
+    const nextStatus = input.decision === "hide" ? "hidden" : "rejected";
+    const review = await Review.findOneAndUpdate({ _id: report.reviewId, status: "approved" }, { $set: { status: nextStatus }, $push: { moderationHistory: { status: nextStatus, note: input.adminNote || `Action taken after review report ${report.id}`, changedAt: new Date(), changedBy: req.auth!.userId } } }, { new: true });
+    if (!review) return res.status(409).json({ success: false, message: "The review is no longer approved. Refresh the report before taking action." });
+    const stats = await Review.aggregate([{ $match: { productId: review.productId, status: "approved" } }, { $group: { _id: null, average: { $avg: "$rating" }, count: { $sum: 1 } } }]);
+    await Product.updateOne({ _id: review.productId }, { $set: { rating: stats[0]?.average ?? 0, reviewCount: stats[0]?.count ?? 0 } });
+    report.status = "actioned"; report.action = input.decision === "hide" ? "hidden" : "rejected";
+  }
+  report.adminNote = input.adminNote; report.reviewedBy = req.auth!.userId as any; report.reviewedAt = new Date(); await report.save();
+  res.json({ success: true, data: { report } });
+}));
+
+
+// Phase 12.6: review analytics and insights.
+adminRouter.get("/review-analytics", asyncHandler(async (req, res) => {
+  const range = z.enum(["30", "90", "365", "all"]).default("30").parse(String(req.query.range ?? "30"));
+  const now = new Date();
+  const start = range === "all" ? null : new Date(now.getTime() - Number(range) * 24 * 60 * 60 * 1000);
+  const dateMatch = start ? { createdAt: { $gte: start, $lte: now } } : { createdAt: { $lte: now } };
+  const [statusRows, ratingRows, monthlyRows, topProducts, helpfulReviews, reportRows, totals, helpfulVoteTotal] = await Promise.all([
+    Review.aggregate([{ $match: dateMatch }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
+    Review.aggregate([{ $match: { ...dateMatch, status: "approved" } }, { $group: { _id: "$rating", count: { $sum: 1 } } }]),
+    Review.aggregate([
+      { $match: dateMatch },
+      { $group: { _id: { year: { $year: "$createdAt" }, month: { $month: "$createdAt" } }, submitted: { $sum: 1 }, averageRating: { $avg: "$rating" } } },
+      { $sort: { "_id.year": 1, "_id.month": 1 } },
+      ...(range === "all" ? [{ $limit: 36 }] : [])
+    ]),
+    Review.aggregate([
+      { $match: { ...dateMatch, status: "approved" } },
+      { $group: { _id: "$productId", reviewCount: { $sum: 1 }, averageRating: { $avg: "$rating" } } },
+      { $sort: { reviewCount: -1, averageRating: -1 } }, { $limit: 5 },
+      { $lookup: { from: "products", localField: "_id", foreignField: "_id", as: "product" } },
+      { $unwind: { path: "$product", preserveNullAndEmptyArrays: true } },
+      { $project: { productId: "$_id", name: "$product.name", brand: "$product.brand", reviewCount: 1, averageRating: { $round: ["$averageRating", 2] } } }
+    ]),
+    Review.find({ ...dateMatch, status: "approved", helpfulCount: { $gt: 0 } }).select("rating title comment helpfulCount productId createdAt").populate("productId", "name brand").sort({ helpfulCount: -1, createdAt: -1 }).limit(5).lean(),
+    ReviewReport.aggregate([{ $match: dateMatch }, { $group: { _id: { reason: "$reason", status: "$status" }, count: { $sum: 1 } } }]),
+    Review.aggregate([{ $match: dateMatch }, { $group: { _id: null, total: { $sum: 1 }, averageRating: { $avg: { $cond: [{ $eq: ["$status", "approved"] }, "$rating", null] } } } }]),
+    Review.aggregate([{ $match: { ...dateMatch, status: "approved" } }, { $group: { _id: null, total: { $sum: { $ifNull: ["$helpfulCount", 0] } } } }])
+  ]);
+  const statusCounts: Record<string, number> = { pending: 0, approved: 0, rejected: 0, hidden: 0 };
+  statusRows.forEach((row: any) => { statusCounts[row._id] = row.count; });
+  const ratingBreakdown: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  ratingRows.forEach((row: any) => { ratingBreakdown[row._id] = row.count; });
+  const reportBreakdown: Record<string, Record<string, number>> = {};
+  reportRows.forEach((row: any) => { reportBreakdown[row._id.reason] ??= {}; reportBreakdown[row._id.reason][row._id.status] = row.count; });
+  const total = totals[0]?.total ?? 0;
+  const moderated = statusCounts.approved + statusCounts.rejected + statusCounts.hidden;
+  res.json({ success: true, data: {
+    range, generatedAt: now.toISOString(),
+    summary: { totalReviews: total, approvedReviews: statusCounts.approved, pendingReviews: statusCounts.pending, averageRating: Number((totals[0]?.averageRating ?? 0).toFixed(2)), approvalRate: moderated ? Number((statusCounts.approved / moderated * 100).toFixed(1)) : 0, helpfulVotes: helpfulVoteTotal[0]?.total ?? 0 },
+    statusCounts, ratingBreakdown, monthlyTrend: monthlyRows.map((row: any) => ({ year: row._id.year, month: row._id.month, submitted: row.submitted, averageRating: Number((row.averageRating ?? 0).toFixed(2)) })),
+    topProducts, helpfulReviews, reportBreakdown
+  } });
 }));

@@ -1,0 +1,43 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Star, MessageSquare, ThumbsUp, TrendingUp, Flag } from "lucide-react";
+import { adminService } from "../services/adminService";
+
+const reasonLabels: Record<string, string> = {
+  spam: "Spam", offensive: "Offensive language", fake: "Fake / misleading",
+  irrelevant: "Irrelevant", conflict_of_interest: "Conflict of interest", other: "Other"
+};
+const monthLabel = (year: number, month: number) => new Date(year, month - 1, 1).toLocaleDateString("en-IN", { month: "short", year: "2-digit" });
+function Metric({ label, value, detail, icon: Icon }: { label: string; value: string | number; detail: string; icon: typeof Star }) {
+  return <div className="rounded-xl border border-stone-200 bg-white p-4"><div className="flex items-center justify-between text-stone-500"><span className="text-xs">{label}</span><Icon size={17}/></div><p className="mt-3 text-2xl font-semibold">{value}</p><p className="mt-1 text-xs text-stone-500">{detail}</p></div>;
+}
+export function AdminReviewAnalyticsPage() {
+  const [range, setRange] = useState<"30" | "90" | "365" | "all">("30");
+  const query = useQuery({ queryKey: ["admin", "review-analytics", range], queryFn: () => adminService.reviewAnalytics(range) });
+  const data = query.data?.data;
+  const maxMonthly = Math.max(1, ...(data?.monthlyTrend.map(x => x.submitted) ?? []));
+  const maxRating = Math.max(1, ...Object.values(data?.ratingBreakdown ?? {}));
+  const reportTotal = Object.values(data?.reportBreakdown ?? {}).reduce((sum, statuses) => sum + Object.values(statuses).reduce((a, b) => a + b, 0), 0);
+  return <div className="space-y-6">
+    <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="font-serif text-3xl">Review analytics & insights</h1><p className="mt-2 text-sm text-stone-500">Understand customer feedback, review quality and moderation trends.</p></div><label className="text-xs text-stone-500">Date range<select value={range} onChange={e => setRange(e.target.value as typeof range)} className="ml-2 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option><option value="all">All time</option></select></label></div>
+    {query.isLoading ? <div className="rounded-xl border bg-white p-10 text-center text-sm text-stone-500">Loading review analytics…</div> : query.isError ? <div role="alert" className="rounded-xl border border-red-200 bg-white p-5 text-sm text-red-700">{(query.error as Error).message}</div> : data ? <>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric label="Total reviews" value={data.summary.totalReviews} detail={`${data.summary.approvedReviews} approved`} icon={MessageSquare}/>
+        <Metric label="Average rating" value={`${data.summary.averageRating.toFixed(2)} / 5`} detail="Approved reviews only" icon={Star}/>
+        <Metric label="Approval rate" value={`${data.summary.approvalRate}%`} detail="Of moderated reviews" icon={TrendingUp}/>
+        <Metric label="Helpful votes" value={data.summary.helpfulVotes} detail="Votes on approved reviews in range" icon={ThumbsUp}/>
+      </section>
+      <section className="grid gap-5 xl:grid-cols-2">
+        <div className="rounded-xl border bg-white p-5"><h2 className="font-semibold">Review status</h2><p className="mt-1 text-xs text-stone-500">Submissions created in the selected period</p><div className="mt-5 space-y-3">{(["approved", "pending", "rejected", "hidden"] as const).map(status => { const count = data.statusCounts[status] ?? 0; const pct = data.summary.totalReviews ? count / data.summary.totalReviews * 100 : 0; return <div key={status}><div className="mb-1 flex justify-between text-sm"><span className="capitalize">{status}</span><span className="tabular-nums text-stone-500">{count}</span></div><div className="h-2 overflow-hidden rounded-full bg-stone-100"><div className="h-full rounded-full bg-stone-700" style={{ width: `${pct}%` }}/></div></div>; })}</div></div>
+        <div className="rounded-xl border bg-white p-5"><h2 className="font-semibold">Rating distribution</h2><p className="mt-1 text-xs text-stone-500">Approved reviews only</p><div className="mt-5 space-y-3">{[5,4,3,2,1].map(rating => { const count = data.ratingBreakdown[rating] ?? 0; return <div key={rating} className="flex items-center gap-3 text-sm"><span className="w-10 text-stone-600">{rating} ★</span><div className="h-2 flex-1 overflow-hidden rounded-full bg-stone-100"><div className="h-full rounded-full bg-amber-500" style={{ width: `${count / maxRating * 100}%` }}/></div><span className="w-8 text-right tabular-nums text-stone-500">{count}</span></div>; })}</div></div>
+      </section>
+      <section className="rounded-xl border bg-white p-5"><h2 className="font-semibold">Review submission trend</h2><p className="mt-1 text-xs text-stone-500">Monthly review submissions (up to 36 months for all time)</p>{data.monthlyTrend.length ? <div className="mt-5 flex min-h-48 items-end gap-2 overflow-x-auto pb-2">{data.monthlyTrend.map(item => <div key={`${item.year}-${item.month}`} className="flex min-w-9 flex-1 flex-col items-center gap-2"><span className="text-[10px] tabular-nums text-stone-500">{item.submitted}</span><div className="flex h-32 w-full items-end"><div title={`${item.submitted} reviews`} className="w-full rounded-t bg-stone-700" style={{ height: `${Math.max(3, item.submitted / maxMonthly * 100)}%` }}/></div><span className="whitespace-nowrap text-[10px] text-stone-500">{monthLabel(item.year, item.month)}</span></div>)}</div> : <p className="py-10 text-center text-sm text-stone-500">No reviews in this period.</p>}</section>
+      <section className="grid gap-5 xl:grid-cols-2">
+        <div className="rounded-xl border bg-white p-5"><h2 className="font-semibold">Most-reviewed products</h2><div className="mt-4 divide-y">{data.topProducts.length ? data.topProducts.map(product => <div key={product.productId} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="truncate text-sm font-medium">{product.name ?? "Product"}</p><p className="text-xs text-stone-500">{product.brand ?? ""}</p></div><div className="shrink-0 text-right"><p className="text-sm font-semibold">{product.reviewCount} reviews</p><p className="text-xs text-stone-500">★ {product.averageRating.toFixed(2)}</p></div></div>) : <p className="py-8 text-sm text-stone-500">No approved product reviews in this period.</p>}</div></div>
+        <div className="rounded-xl border bg-white p-5"><h2 className="font-semibold">Most helpful reviews</h2><div className="mt-4 divide-y">{data.helpfulReviews.length ? data.helpfulReviews.map(review => <div key={review._id} className="py-3"><div className="flex justify-between gap-3"><p className="text-sm font-medium">{review.title}</p><span className="shrink-0 text-xs text-stone-500">👍 {review.helpfulCount}</span></div><p className="mt-1 line-clamp-2 text-xs leading-5 text-stone-500">{review.comment}</p><p className="mt-1 text-[11px] text-stone-400">{review.productId?.brand} · {review.productId?.name}</p></div>) : <p className="py-8 text-sm text-stone-500">No helpful votes recorded in this period.</p>}</div></div>
+      </section>
+      <section className="rounded-xl border bg-white p-5"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold">Review report insights</h2><p className="mt-1 text-xs text-stone-500">Customer abuse reports by reason and outcome</p></div><Flag size={18} className="text-stone-500"/></div>{reportTotal ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead className="text-xs text-stone-500"><tr><th className="pb-2">Reason</th><th className="pb-2 text-right">Pending</th><th className="pb-2 text-right">Under review</th><th className="pb-2 text-right">Dismissed</th><th className="pb-2 text-right">Actioned</th></tr></thead><tbody className="divide-y">{Object.entries(data.reportBreakdown).map(([reason, statuses]) => <tr key={reason}><td className="py-2">{reasonLabels[reason] ?? reason}</td>{["pending", "under_review", "dismissed", "actioned"].map(status => <td key={status} className="py-2 text-right tabular-nums">{statuses[status] ?? 0}</td>)}</tr>)}</tbody></table></div> : <p className="py-8 text-center text-sm text-stone-500">No customer reports in this period.</p>}</section>
+      <p className="text-right text-[11px] text-stone-400">Updated {new Date(data.generatedAt).toLocaleString("en-IN")}</p>
+    </> : null}
+  </div>;
+}
