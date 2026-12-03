@@ -1,0 +1,37 @@
+SCENTNSILLAGE – PHASE 12.15 PATCH
+Review Quality Insights and Customer Engagement Analytics
+
+BASELINE
+This patch is prepared against the Phase 12.13 source archive with the Phase 12.14 Admin Review Photo Moderation patch overlaid. It adds to the existing Admin → Review analytics page and preserves existing analytics.
+
+FILES
+1. backend/src/routes/admin.ts
+2. frontend/src/features/admin/services/adminService.ts
+3. frontend/src/features/admin/pages/AdminReviewAnalyticsPage.tsx
+
+FEATURES
+- Approved-review quality metrics: average comment word count and detailed-review rate (30+ words).
+- Positive (4–5), neutral (3), and negative (1–2) feedback counts.
+- Monthly average-rating trend based on approved reviews.
+- Approved customer photo totals, photo-review counts, and monthly photo submission trend.
+- Photo moderation outcomes from Phase 12.14 moderation history.
+- Products with highest photo-review participation.
+- Products with the highest number of 1–2 star approved reviews.
+- Reuses existing 30-day, 90-day, 12-month, and all-time filters.
+- No customer names, emails, or other customer-identifying details are added to these analytics.
+- MongoDB aggregation only; no transactions, schema migration, or new dependencies.
+
+INSTALL (WINDOWS POWERSHELL)
+1. Stop frontend and backend dev servers.
+2. Extract this ZIP.
+3. Copy the backend and frontend folders from the extracted patch into your existing SCENTNSILLAGE project folder, choosing Replace when prompted.
+4. Backend:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+   npm run build
+5. Frontend (open a second PowerShell window):
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+   npm run build
+6. Start the application and sign in as Admin. Open Admin → Review analytics. Test each date range.
+
+VALIDATION NOTES
+The patch was generated from the available Phase 12.13 project source with the Phase 12.14 patch overlaid. ZIP structure and source edits were checked. Full TypeScript builds and live MongoDB/API tests were not run in this environment; run the two build commands above before using the changes.

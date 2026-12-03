@@ -1,0 +1,74 @@
+SCENTNSILLAGE – LIGHT AND DARK THEME
+===================================
+
+This is a theme-only incremental patch for the SCENTNSILLAGE frontend.
+It is intended for the project after Phase 12.12 (Review Photo Gallery and Filtering).
+It does not replace backend files or modify MongoDB data.
+
+FEATURES
+--------
+1. Light and dark themes for the customer storefront and admin dashboard.
+2. Theme toggle in the storefront header and Admin header.
+3. The selected theme is saved in browser localStorage under "sns-theme".
+4. The selected theme is restored on the next visit and shared between the
+   storefront and admin dashboard on the same browser.
+5. The existing light appearance remains the default for users who have not
+   selected a theme.
+6. Existing Tailwind colour utilities are adapted for dark mode through CSS
+   variables and compatibility overrides; no new npm dependency is needed.
+7. The document colour-scheme is updated so native form controls follow the theme.
+
+FILES IN THIS PATCH
+-------------------
+frontend/src/main.tsx
+frontend/src/app/providers.tsx
+frontend/src/components/layout/Header.tsx
+frontend/src/features/admin/components/AdminLayout.tsx
+frontend/src/features/theme/context/ThemeContext.tsx          [new]
+frontend/src/features/theme/components/ThemeToggle.tsx        [new]
+frontend/src/styles/globals.css
+
+INSTALLATION (WINDOWS POWERSHELL)
+---------------------------------
+1. Stop the frontend Vite server.
+2. Back up your current project folder.
+3. Extract this ZIP file.
+4. Copy the included "frontend" folder into your existing project root:
+
+   D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\
+
+   Allow Windows to merge folders and replace the seven listed files.
+5. Do not replace package.json, package-lock.json, .env, backend files, or
+   any other project files.
+6. Start the frontend:
+
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+   npm run dev
+
+7. Run the production build:
+
+   npm run build
+
+TESTING CHECKLIST
+-----------------
+[ ] Open the storefront. It should initially use the existing light theme.
+[ ] Click the moon icon in the top header. The storefront should switch to dark.
+[ ] Refresh the page. Dark theme should remain selected.
+[ ] Navigate between Home, Shop, Product Details, Cart, Checkout, Account,
+    Orders, Notifications, My Reviews and other customer pages. Check readable
+    text, cards, forms, borders, alerts, and modal backgrounds.
+[ ] Open Admin. The admin dashboard should use the same selected theme.
+[ ] Toggle the theme from Admin. Return to the storefront and confirm the same
+    preference is active.
+[ ] Click the sun icon to return to light theme.
+[ ] Open the application in a private/incognito window. It should use light
+    theme because no preference is stored there.
+[ ] Run npm run build successfully.
+
+NOTES
+-----
+- Theme preference is browser/device-specific, not stored in the customer account.
+- Clearing browser site data/localStorage resets the theme to light.
+- This patch is frontend-only. No backend restart or database migration is needed.
+- This patch assumes Phase 12.12 is already installed. It does not include or
+  overwrite the Phase 12.12 product review/gallery files.

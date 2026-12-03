@@ -1,0 +1,66 @@
+SCENTNSILLAGE — PHASE 12.7
+Review-Based Product Recommendations and Personalization
+
+PATCH CONTENTS (5 files)
+1. backend/src/routes/products.ts
+2. frontend/src/features/products/services/productApi.ts
+3. frontend/src/features/products/services/productService.ts
+4. frontend/src/features/products/pages/ShopPage.tsx
+5. frontend/src/features/products/types/product.types.ts
+
+FEATURES
+- Adds authenticated GET /api/v1/products/recommendations/personalized?limit=8.
+- Builds a preference profile from the signed-in customer's own approved reviews.
+- Approved 4- and 5-star reviews are positive preference signals.
+- Approved 1- and 2-star reviews are negative preference signals.
+- Matches scent families and fragrance notes from reviewed products against active catalogue products.
+- Excludes products the customer has already reviewed.
+- Returns up to 12 recommendations and a short explanation for each.
+- If there are not enough positive reviews to infer preferences, shows highly rated/popular active products and prompts the customer to rate fragrances.
+- Adds a "Recommended for you" section to the Shop page for authenticated customers only.
+- Recommendation query is cached for five minutes by TanStack Query.
+
+PERSONALIZATION RULES
+- Uses only the authenticated customer's review records and public catalogue attributes.
+- Only approved reviews influence the profile. Pending, rejected and hidden reviews are ignored as preference signals.
+- No new customer tracking, location data, or additional personal data is collected.
+- The recommendation endpoint does not expose other customers' reviews or identities.
+- Products already reviewed by the customer are excluded from recommendations.
+- Ratings 3 are neutral and do not contribute to positive/negative preference weights.
+
+INSTALLATION
+1. Extract this ZIP into the SCENTNSILLAGE project root:
+   D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE
+2. Preserve the folder structure and allow overwrite of the five listed files.
+3. Do not replace the entire project with this incremental patch.
+
+BUILD CHECKS (PowerShell)
+Backend:
+  cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+  npm run build
+
+Frontend:
+  cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+  npm run build
+
+FUNCTIONAL TESTING
+1. Sign in as a customer who has not submitted any approved reviews.
+   Expected: Shop page displays fallback popular recommendations and asks the customer to rate fragrances.
+2. Submit and get approval for one or more 4- or 5-star reviews.
+   Expected: Shop page recommendations begin reflecting the reviewed products' scent families and notes.
+3. Add a 1- or 2-star approved review for a different scent profile.
+   Expected: That profile is treated as a negative signal in ranking.
+4. Verify products already reviewed by the customer do not appear in recommendations.
+5. Verify inactive products do not appear.
+6. Sign out and revisit Shop.
+   Expected: The personalized section is not shown to guests.
+7. Call GET /api/v1/products/recommendations/personalized without a valid customer session.
+   Expected: HTTP 401.
+8. Check that each recommendation includes a recommendationReason and normal product card data.
+9. Verify existing catalogue browsing, filtering, product details, reviews, and checkout remain unaffected.
+
+NOTES
+- The endpoint uses the existing Review and Product collections; no schema migration is required.
+- The endpoint is protected by the existing requireAuth middleware.
+- Recommendation scoring is deterministic and based on approved review preferences, scent families, fragrance notes, product rating and popularity.
+- Full backend/frontend builds and live MongoDB functional tests were not run in the patch preparation environment. Run the checks above locally.

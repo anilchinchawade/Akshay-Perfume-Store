@@ -22,4 +22,5 @@ export const productApi = {
   collection: (collection: ProductCollection, limit = 8) => apiRequest<{ success: boolean; data: ProductPage }>(`/products/collections/${collection}?limit=${limit}`).then(response => response.data),
   category: (category: string, limit = 8) => apiRequest<{ success: boolean; data: ProductPage }>(`/products/collections/category/${encodeURIComponent(category)}?limit=${limit}`).then(response => response.data),
   customCollections: () => apiRequest<{ success: boolean; data: { collections: StorefrontCustomCollection[] } }>("/products/custom-collections").then(response => response.data.collections),
+  personalized: (limit = 8) => apiRequest<{ success: boolean; data: { items: Product[]; personalized: boolean; basedOnReviews: number; message: string } }>(`/products/recommendations/personalized?limit=${limit}`).then(response => response.data),
 };

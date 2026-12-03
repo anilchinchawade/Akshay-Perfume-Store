@@ -34,8 +34,8 @@ export interface CustomerReturnRequest {
 export interface ReturnUploadSignature { cloudName:string; apiKey:string; timestamp:number; folder:string; signature:string; }
 
 export interface CustomerNotification {
-  _id: string; orderId: string; orderNumber: string;
-  type: "order_received" | "order_confirmed" | "order_shipped" | "order_delivered" | "order_cancelled" | "return_request_submitted" | "return_request_under_review" | "return_request_approved" | "return_request_rejected" | "return_request_received" | "return_request_refunded" | "return_exchange_shipped" | "return_exchange_delivered";
+  _id: string; orderId?: string; orderNumber?: string;
+  type: "order_received" | "order_confirmed" | "order_shipped" | "order_delivered" | "order_cancelled" | "return_request_submitted" | "return_request_under_review" | "return_request_approved" | "return_request_rejected" | "return_request_received" | "return_request_refunded" | "return_exchange_shipped" | "return_exchange_delivered" | "review_request" | "review_reminder" | "review_response";
   title: string; message: string; link: string; readAt?: string; createdAt: string;
 }
 export const accountService = {

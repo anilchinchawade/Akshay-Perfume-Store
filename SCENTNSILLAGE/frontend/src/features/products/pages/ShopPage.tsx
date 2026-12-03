@@ -6,14 +6,22 @@ import { ProductCard } from "@/features/products/components/ProductCard";
 import { ProductFilters } from "@/features/products/components/ProductFilters";
 import { ProductSearch } from "@/features/products/components/ProductSearch";
 import { useProductFilters } from "@/features/products/hooks/useProductFilters";
+import { useAppSelector } from "@/store/hooks";
 import { productService } from "@/features/products/services/productService";
 
 export function ShopPage() {
   const { filters, updateFilters, clearFilters } = useProductFilters();
+  const authStatus = useAppSelector(state => state.auth.status);
   const [view, setView] = useState<"grid" | "list">("grid");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const queryKey = useMemo(() => ["products", filters], [filters]);
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey, queryFn: () => productService.getProducts(filters) });
+  const { data: personalizedData, isLoading: recommendationsLoading } = useQuery({
+    queryKey: ["personalized-product-recommendations"],
+    queryFn: () => productService.getPersonalizedRecommendations(8),
+    enabled: authStatus === "authenticated",
+    staleTime: 5 * 60 * 1000,
+  });
   const page = data?.page ?? filters.page;
   const totalPages = data?.totalPages ?? 1;
 
@@ -21,6 +29,14 @@ export function ShopPage() {
     <Container><section className="py-12 sm:py-16">
       <div className="text-center"><p className="eyebrow">The fragrance wardrobe</p><h1 className="section-heading mt-3">Discover the collection</h1><p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-muted">Explore scents for every mood, moment and memory.</p></div>
       <div className="mx-auto mt-10 max-w-2xl"><ProductSearch value={filters.search} onSearch={search => updateFilters({ search, page: 1 })}/></div>
+      {authStatus === "authenticated" && <section className="mt-12 border-y border-ink/10 py-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div><p className="eyebrow">Picked from your taste</p><h2 className="mt-2 font-display text-2xl sm:text-3xl">Recommended for you</h2><p className="mt-2 max-w-xl text-sm text-muted">Suggestions learn from fragrances you have rated highly.</p></div>
+        </div>
+        {recommendationsLoading ? <p className="mt-6 text-sm text-muted">Finding fragrances you may love…</p>
+          : personalizedData?.items.length ? <div className="mt-6 grid grid-cols-2 gap-5 md:grid-cols-4">{personalizedData.items.map(product => <div key={product.id}><ProductCard product={product}/><p className="mt-2 text-xs leading-5 text-muted">{(product as typeof product & { recommendationReason?: string }).recommendationReason}</p></div>)}</div>
+          : <p className="mt-5 text-sm text-muted">{personalizedData?.message ?? "Rate a few fragrances to receive recommendations tailored to your taste."}</p>}
+      </section>}
       <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-y border-ink/10 py-4"><p className="text-sm text-muted">{data?.total ?? 0} fragrances</p><div className="flex items-center gap-3">
         <button className="inline-flex items-center gap-2 text-xs uppercase tracking-wider lg:hidden" onClick={() => setMobileFiltersOpen(open => !open)}><SlidersHorizontal size={15}/> Filters</button>
         <label className="flex items-center gap-2 text-xs"><span className="hidden sm:inline">Sort by</span><select aria-label="Sort products" value={filters.sortBy} onChange={event => updateFilters({ sortBy: event.target.value as typeof filters.sortBy })} className="bg-transparent py-2 outline-none"><option value="featured">Featured</option><option value="newest">Newest</option><option value="popularity">Popularity</option><option value="rating">Top rated</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option></select></label>

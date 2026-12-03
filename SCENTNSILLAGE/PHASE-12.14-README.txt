@@ -1,0 +1,85 @@
+SCENTNSILLAGE – Phase 12.14
+Admin Review Photo Moderation and Management
+
+SOURCE BASELINE
+Prepared from the uploaded source archive:
+SCENTNSILLAGE-code-till-phase-12.13-customer-review-photo-gallery.zip
+
+FEATURES
+1. Admins can preview each customer-submitted review photo in a larger overlay.
+2. Admins can remove one photo without rejecting or deleting the review.
+3. A required moderation reason (3–500 characters) is recorded.
+4. Photo moderation history records the removed URL, reason, administrator,
+   timestamp, and Cloudinary deletion result.
+5. The photo is removed from the review document immediately, so it no longer
+   appears in the product page, customer review cards, or product photo gallery.
+6. The backend attempts to delete the corresponding image from the configured
+   Cloudinary account using a server-side signed destroy request.
+7. If the same Cloudinary URL is referenced by another review, the asset is
+   retained to avoid breaking that other review.
+8. If Cloudinary deletion fails, the photo is still removed from customer-facing
+   content and the admin history records the failure. The admin response includes
+   a warning so the store can investigate Cloudinary cleanup.
+9. Review rating, comment, helpful votes, store response, moderation status,
+   and product rating totals are not changed by photo-only moderation.
+
+FILES INCLUDED
+backend/src/models/Review.ts
+backend/src/routes/admin.ts
+frontend/src/features/admin/services/adminService.ts
+frontend/src/features/admin/pages/AdminReviewsPage.tsx
+
+INSTALLATION – WINDOWS POWERSHELL
+1. Stop backend and frontend development servers.
+2. Back up the project and MongoDB database.
+3. Extract this ZIP.
+4. Merge the included backend and frontend folders into:
+   D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\
+5. Replace only the four files listed above.
+6. Keep your existing .env files and package files unchanged.
+
+IMPORTANT CLOUDINARY REQUIREMENT
+The backend uses the Cloudinary credentials already configured in backend/.env:
+CLOUDINARY_CLOUD_NAME
+CLOUDINARY_API_KEY
+CLOUDINARY_API_SECRET
+
+No new environment variables or npm dependencies are required. Do not expose the
+Cloudinary API secret in frontend code. The backend must be able to reach the
+Cloudinary API over HTTPS for permanent asset deletion.
+
+BUILD
+Backend:
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+npm run build
+
+Frontend:
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+npm run build
+
+TEST CHECKLIST
+1. Sign in as administrator and open Admin → Review management.
+2. Open a review that contains multiple customer photos.
+3. Click a thumbnail and verify the enlarged preview opens.
+4. Close the preview and remove one photo.
+5. Enter a moderation reason and confirm the action.
+6. Verify only the selected photo disappears from the admin review card.
+7. Verify the review text, rating, store response and other photos remain.
+8. Open the corresponding product page and verify the removed photo no longer
+   appears in the individual review or Customer photo gallery.
+9. Expand Photo moderation history and verify administrator, timestamp, reason,
+   and Cloudinary deletion status.
+10. Confirm other review photos and the existing review moderation workflow work.
+11. Test in both light and dark themes.
+12. If Cloudinary deletion fails, verify the photo is still removed from public
+    display and the admin page shows a cleanup warning.
+
+VALIDATION PERFORMED
+- TypeScript/TSX transpile syntax checks passed for all four modified source files.
+- ZIP integrity check passed.
+- Full backend/frontend TypeScript builds, live MongoDB tests, and live Cloudinary
+  deletion tests were not run in this environment. Run both builds locally before
+  using the feature in production.
+
+No database migration is required. Existing review documents are compatible;
+the new photoModerationHistory array defaults to empty.

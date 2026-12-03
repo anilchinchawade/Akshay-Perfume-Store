@@ -5,6 +5,7 @@ import { Container } from "@/components/common/Container";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { setCartOpen } from "@/store/slices/cartSlice";
 import { setMobileMenuOpen } from "@/store/slices/uiSlice";
+import { ThemeToggle } from "@/features/theme/components/ThemeToggle";
 
 const navItems = [
   { label: "Shop All", to: "/shop" },
@@ -53,6 +54,7 @@ export function Header() {
               <Link to={customer ? "/account" : "/login"} className="icon-button hidden sm:inline-flex" aria-label={customer ? "My account" : "Sign in"}>
                 <UserRound size={19} />
               </Link>
+              <ThemeToggle />
               <button
                 className="icon-button relative"
                 aria-label={`Shopping bag with ${itemCount} items`}

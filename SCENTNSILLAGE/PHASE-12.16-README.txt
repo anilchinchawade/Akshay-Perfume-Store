@@ -1,0 +1,41 @@
+SCENTNSILLAGE – PHASE 12.16
+Review Analytics Export and Reporting
+
+PATCH CONTENTS
+Modified:
+  frontend/src/features/admin/pages/AdminReviewAnalyticsPage.tsx
+
+WHAT THIS PHASE ADDS
+- Adds an Export CSV button to Admin > Review analytics.
+- Exports the currently selected date range using the analytics data already loaded on the page.
+- Includes summary metrics, moderation status counts, rating distribution, monthly review trends,
+  review quality and sentiment, photo engagement, photo moderation outcomes, product insights,
+  and review-report outcomes.
+- Adds a UTF-8 BOM so Excel opens the CSV with better Unicode compatibility.
+- Escapes CSV values and neutralizes formula-like text values to reduce spreadsheet formula injection risk.
+- Exports aggregate analytics only. It does not export customer names, email addresses, individual review
+  comments, moderation notes, or photo URLs.
+- No backend changes, API changes, database migration, or new dependencies are required.
+
+INSTALLATION (WINDOWS POWERSHELL)
+1. Extract this ZIP file.
+2. Copy the included frontend folder into your existing SCENTNSILLAGE project folder.
+   The destination should be:
+   D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend\src\features\admin\pages\
+3. Replace AdminReviewAnalyticsPage.tsx when prompted.
+4. Build the frontend:
+
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+   npm run build
+
+5. Start the application and sign in as admin.
+6. Open Admin > Review analytics.
+7. Select a date range (30 days, 90 days, 12 months, or All time).
+8. Click Export CSV. Confirm that the downloaded filename reflects the selected range and that the
+   CSV contains the analytics sections listed above.
+9. Open the CSV in Excel or another spreadsheet application and verify Unicode text and numeric values.
+
+VALIDATION
+- Source-level assertions passed.
+- TypeScript/JSX transpile syntax check passed.
+- Full project build and live browser download test were not run in this environment.

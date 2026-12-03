@@ -1,0 +1,77 @@
+SCENTNSILLAGE — PHASE 12.9
+Admin Responses to Customer Reviews
+
+PURPOSE
+Allow the store administrator to publish a public response to an approved customer review. The response appears below the review on the product detail page.
+
+FEATURES
+1. Admin can publish a response of 3–1,000 characters to an approved review.
+2. Admin can edit an existing response.
+3. Admin can remove a response.
+4. Each save/removal is retained in the review's replyHistory with the administrator, timestamp, action, and saved message.
+5. Only approved reviews can have a public response. Pending, rejected, and hidden reviews cannot be replied to.
+6. Public product-review responses expose only the response message, date, and the fixed display name "Scent N Sillage Team". Administrator identity/email is not exposed.
+7. Existing reviews remain compatible. The new fields are optional; no manual MongoDB migration is required.
+8. Review ratings, helpful votes, moderation status, and product rating calculations are unchanged.
+
+FILES CHANGED
+Backend:
+- backend/src/models/Review.ts
+- backend/src/routes/admin.ts
+- backend/src/routes/products.ts
+
+Frontend:
+- frontend/src/features/admin/services/adminService.ts
+- frontend/src/features/admin/pages/AdminReviewsPage.tsx
+- frontend/src/features/reviews/services/reviewService.ts
+- frontend/src/features/products/pages/ProductDetailPage.tsx
+
+INSTALLATION — WINDOWS POWERSHELL
+1. Back up the current project files and MongoDB database.
+2. Stop the backend and frontend development servers.
+3. Extract this ZIP.
+4. Copy the included backend and frontend folders into:
+   D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE
+   Preserve the folder structure and replace only the seven listed source files.
+5. Backend:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+   npm run build
+   npm run dev
+6. In a separate terminal, frontend:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+   npm run build
+   npm run dev
+
+TESTING CHECKLIST
+A. Sign in as an administrator and open Admin > Review management.
+B. Select the Approved tab and open a review.
+C. Enter a response with at least 3 characters and no more than 1,000 characters. Click Publish response.
+D. Open that product's storefront page. The response should appear below the corresponding review with the label "Scent N Sillage Team" and response date.
+E. Edit the response in Admin > Review management. Confirm the updated text appears on the storefront.
+F. Remove the response. Confirm it disappears from the storefront and the admin response history records the removal.
+G. Open the response history in admin and verify that save/removal actions, timestamps, administrator names, and saved text are shown.
+H. Confirm the reply controls are not shown for pending, rejected, or hidden reviews.
+I. Confirm helpful voting, review reporting, rating distribution, and product average rating still work.
+
+API
+PATCH /api/v1/admin/reviews/:id/reply
+Admin authentication required.
+
+Publish/update:
+{ "action": "save", "message": "Thank you for sharing your experience..." }
+
+Remove:
+{ "action": "remove" }
+
+The endpoint returns 404 for an unknown review and 409 when the review is not approved (or when there is no response to remove).
+
+SAFETY / DATA NOTES
+- The endpoint is admin-only and conditionally updates only reviews whose status is approved.
+- Public review responses never include the administrator's name, email, or internal audit history.
+- Reply history is append-only through this endpoint; removing a public response does not erase the audit trail.
+- No notification, email, SMS, or external messaging is sent in this phase.
+- No payment, order, inventory, or review moderation workflow is changed.
+
+VALIDATION
+The seven modified TypeScript/TSX files passed TypeScript transpilation syntax checks.
+A full backend/frontend build and live MongoDB/API test were not run in this preparation environment because dependency installation did not complete. Run both project builds locally and share any compiler output before deploying.

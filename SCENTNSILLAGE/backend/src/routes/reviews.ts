@@ -15,6 +15,7 @@ const reviewInput = z.object({
   rating: z.number().int().min(1).max(5),
   title: z.string().trim().min(3).max(80),
   comment: z.string().trim().min(2).max(1200),
+  photos: z.array(z.string().url().max(1000)).max(4).default([]),
 });
 
 /**
@@ -69,6 +70,13 @@ reviewsRouter.get("/eligibility/:productId", requireAuth, asyncHandler(async (re
 
 reviewsRouter.post("/", requireAuth, asyncHandler(async (req, res) => {
   const input = reviewInput.parse(req.body);
+  for (const photoUrl of input.photos) {
+    let parsed: URL;
+    try { parsed = new URL(photoUrl); } catch { return res.status(400).json({ success: false, message: "A review photo URL is invalid." }); }
+    if (parsed.protocol !== "https:" || parsed.hostname !== "res.cloudinary.com" || !parsed.pathname.includes(`/scentnsillage/review-photos/${req.auth!.userId}/`)) {
+      return res.status(400).json({ success: false, message: "Review photos must be uploaded to your SCENTNSILLAGE review-photo folder." });
+    }
+  }
   const product = await Product.findOne({ id: input.productId, isActive: true });
 
   if (!product) {
@@ -108,6 +116,7 @@ reviewsRouter.post("/", requireAuth, asyncHandler(async (req, res) => {
       rating: input.rating,
       title: input.title,
       comment: input.comment,
+      photos: input.photos,
       status: "pending",
     });
 
@@ -122,6 +131,7 @@ reviewsRouter.post("/", requireAuth, asyncHandler(async (req, res) => {
           rating: review.rating,
           title: review.title,
           comment: review.comment,
+          photos: review.photos ?? [],
           createdAt: review.createdAt,
           status: review.status,
         },

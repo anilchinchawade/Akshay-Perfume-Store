@@ -30,6 +30,7 @@ import { AdminUpiPaymentsPage } from "@/features/admin/pages/AdminUpiPaymentsPag
 import { AdminReviewsPage } from "@/features/admin/pages/AdminReviewsPage";
 import { AdminReviewReportsPage } from "@/features/admin/pages/AdminReviewReportsPage";
 import { AdminReviewAnalyticsPage } from "@/features/admin/pages/AdminReviewAnalyticsPage";
+import { AdminReviewActivityPage } from "@/features/admin/pages/AdminReviewActivityPage";
 import { AdminCustomersPage } from "@/features/admin/pages/AdminCustomersPage";
 import { AdminReturnsPage } from "@/features/admin/pages/AdminReturnsPage";
 
@@ -68,6 +69,7 @@ export const router = createBrowserRouter([
         { path: "reviews", element: <AdminReviewsPage /> },
         { path: "review-reports", element: <AdminReviewReportsPage /> },
         { path: "review-analytics", element: <AdminReviewAnalyticsPage /> },
+        { path: "review-activity", element: <AdminReviewActivityPage /> },
         { path: "customers", element: <AdminCustomersPage /> }
       ] }] },
       { path: "*", element: <NotFoundPage /> }

@@ -1,0 +1,57 @@
+SCENTNSILLAGE – Phase 12.13
+Customer Review Photo Gallery Enhancements
+
+BASELINE
+Built from the uploaded SCENTNSILLAGE-code till-light-dark-theme(1).zip source,
+which includes the existing review photo upload, approved-review photo display,
+photo-only review filter, and photo lightbox.
+
+FEATURES
+1. Adds a dedicated Customer photo gallery to the product detail page.
+2. Shows up to 12 recent photos from approved reviews for that product.
+3. Each gallery photo includes customer name and rating on hover/focus.
+4. Selecting a photo opens the enlarged image with review title and customer context.
+5. The lightbox includes a View customer review link to the associated review.
+6. The existing per-review photo thumbnails and photo-only filter remain available.
+7. Only approved reviews are used by the gallery query.
+
+FILES
+backend/src/routes/products.ts
+frontend/src/features/reviews/services/reviewService.ts
+frontend/src/features/products/pages/ProductDetailPage.tsx
+
+INSTALLATION (WINDOWS POWERSHELL)
+1. Stop backend and frontend development servers.
+2. Back up the project and MongoDB database.
+3. Extract this ZIP.
+4. Merge the included backend and frontend folders into:
+   D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\
+5. Replace only the three files listed above.
+6. Keep existing .env and package files unchanged.
+
+BUILD
+Backend:
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+npm run build
+
+Frontend:
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+npm run build
+
+TEST CHECKLIST
+- Open a product that has approved reviews with photos.
+- Confirm the Customer photo gallery appears above the review rating summary.
+- Confirm only photos from approved reviews are displayed.
+- Click a gallery image and verify the enlarged view and customer/review details.
+- Click View customer review and verify navigation to the corresponding review.
+- Confirm photos still appear inside individual review cards.
+- Confirm With photos filter, rating filter, sorting, pagination, helpful voting,
+  store responses, and product detail rendering still work.
+- Open a product without approved review photos and confirm the gallery is hidden.
+- Test in both light and dark themes.
+
+VALIDATION
+ZIP integrity was checked. Source modifications were made against the uploaded archive.
+Full TypeScript builds, live MongoDB tests, and browser tests must be run locally.
+No new dependency, environment variable, schema migration, or database migration
+is required.

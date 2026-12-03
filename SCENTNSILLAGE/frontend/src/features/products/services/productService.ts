@@ -60,6 +60,10 @@ export const productService = {
   async getProductBySlug(slug: string) {
     try { return await productApi.bySlug(slug); } catch { return products.find(product => product.slug === slug); }
   },
+  async getPersonalizedRecommendations(limit = 8) {
+    const response = await productApi.personalized(limit);
+    return response;
+  },
   async getSuggestions(term: string) {
     if (!term.trim()) return [];
     return products.filter(product => [product.name, product.brand, ...product.scentFamily, ...product.notes.top, ...product.notes.middle, ...product.notes.base].some(value => has(value, term))).slice(0, 5);

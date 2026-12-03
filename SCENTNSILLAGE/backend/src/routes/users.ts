@@ -156,6 +156,20 @@ usersRouter.get("/me/orders/:id", asyncHandler(async (req, res) => {
 }));
 
 
+// Short-lived customer upload signature for review photos. Uploads are isolated by customer.
+usersRouter.post("/me/review-uploads/signature", asyncHandler(async (req, res) => {
+    const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = env;
+    if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
+        return res.status(503).json({ success: false, message: "Cloudinary is not configured on the server." });
+    }
+    const timestamp = Math.floor(Date.now() / 1000);
+    const folder = `scentnsillage/review-photos/${req.auth!.userId}`;
+    const signature = createHash("sha1")
+        .update(`folder=${folder}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`)
+        .digest("hex");
+    res.json({ success: true, data: { cloudName: CLOUDINARY_CLOUD_NAME, apiKey: CLOUDINARY_API_KEY, timestamp, folder, signature } });
+}));
+
 // Short-lived customer upload signature for return-condition evidence.
 // Customer uploads are isolated in their own Cloudinary folder; the API secret
 // is never exposed to the browser.
@@ -268,5 +282,5 @@ usersRouter.patch("/me/notifications/:id/read", asyncHandler(async (req, res) =>
 
 usersRouter.get("/me/reviews", asyncHandler(async (req, res) => {
     const reviews = await Review.find({ userId: req.auth!.userId, status: { $ne: "rejected" } }).populate("productId", "name slug").sort({ createdAt: -1 }).lean();
-    res.json({ success: true, data: { reviews: reviews.map((r: any) => ({ id: String(r._id), productId: String(r.productId?._id ?? r.productId), productName: r.productId?.name ?? "Fragrance", productSlug: r.productId?.slug ?? "", rating: r.rating, title: r.title, comment: r.comment, createdAt: r.createdAt })) } });
+    res.json({ success: true, data: { reviews: reviews.map((r: any) => ({ id: String(r._id), productId: String(r.productId?._id ?? r.productId), productName: r.productId?.name ?? "Fragrance", productSlug: r.productId?.slug ?? "", rating: r.rating, title: r.title, comment: r.comment, photos: r.photos ?? [], createdAt: r.createdAt })) } });
 }));

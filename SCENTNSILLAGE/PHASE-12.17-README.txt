@@ -1,0 +1,62 @@
+SCENTNSILLAGE – PHASE 12.17
+Centralized Review Moderation Audit Log
+
+WHAT THIS PHASE ADDS
+- Admin → Review activity: a read-only chronological activity feed.
+- Captures review approvals/rejections/hiding/restoring, store response additions/removals,
+  customer photo removals, and review abuse-report decisions.
+- Filters by 30 days, 90 days, 12 months, all time, and activity type.
+- Search by review title or product name/brand; paginated results (20 per page).
+- Displays the acting administrator, timestamp, review title, product, action and recorded note.
+- Report decision history is now retained in ReviewReport.reviewHistory. Existing records remain
+  compatible: the activity feed falls back to their existing reviewedAt/adminNote fields.
+- Does not expose customer names, email addresses, reporter identities, or review voter IDs.
+- No new package dependencies and no manual MongoDB migration.
+
+FILES IN THIS PATCH
+backend/src/routes/admin.ts
+backend/src/models/ReviewReport.ts
+frontend/src/features/admin/services/adminService.ts
+frontend/src/features/admin/components/AdminLayout.tsx
+frontend/src/app/router.tsx
+frontend/src/features/admin/pages/AdminReviewActivityPage.tsx
+
+INSTALLATION (WINDOWS POWERSHELL)
+1. Extract this ZIP.
+2. Copy the backend and frontend folders into your existing SCENTNSILLAGE project folder.
+   Allow Windows to replace the listed files.
+3. Build the backend:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+   npm run build
+4. Build the frontend in a separate PowerShell window:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+   npm run build
+5. Start the application and sign in as an administrator.
+6. Open Admin → Review activity.
+
+TESTING CHECKLIST
+- Confirm the Review activity sidebar link opens /admin/review-activity.
+- Confirm moderation events appear after approving, rejecting, hiding or restoring a review.
+- Add and remove a store response and confirm both events appear.
+- Remove a customer review photo and confirm the reason and Cloudinary outcome appear.
+- Move a review report to Under review, then dismiss or uphold it; confirm each decision is logged.
+- Test each date range and each activity type.
+- Search using a review title and a product name.
+- Confirm pagination works and the page is read-only.
+- Verify that Phase 12.16 CSV export still works from Admin → Review analytics.
+
+IMPLEMENTATION NOTES
+- The activity feed reads the existing embedded review histories and the report decision history.
+- ReviewReport.reviewHistory is embedded in the report document; no multi-document transaction is used.
+- The API is protected by the existing requireAuth + requireAdmin middleware.
+- To keep the response bounded, the endpoint reads at most 3,000 review documents and 3,000
+  report documents for a selected range. If this source cap is reached, the page displays a
+  warning; narrow the date range to inspect a smaller period.
+- Existing report documents without reviewHistory are represented using their latest recorded
+  reviewedAt/reviewedBy/adminNote fields. Historical decisions before this phase cannot be
+  reconstructed retroactively.
+
+VALIDATION
+ZIP integrity and source-level TypeScript/TSX syntax checks were performed. A full application
+build and live MongoDB/API/browser test were not run in this environment. Run both npm build
+commands above and complete the checklist before deployment.

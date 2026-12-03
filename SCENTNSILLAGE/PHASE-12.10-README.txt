@@ -1,0 +1,63 @@
+SCENTNSILLAGE — PHASE 12.10
+Customer Notifications for Store Responses
+
+BASELINE
+This patch is built on the Phase 12.8 source archive with the Phase 12.9 patch layered on top. Apply and verify Phase 12.9 first. This Phase 12.10 patch includes only the files changed for notification support; it does not re-include the Phase 12.9 response-management files.
+
+FEATURES
+1. When an administrator publishes the first public response to an approved customer review, the review owner receives an in-app notification.
+2. The notification links to /product/:slug#reviews, taking the customer to the relevant product's review section.
+3. Editing an existing response or removing a response does not generate another notification.
+4. A unique dedupe key (review:<reviewId>:store_response) prevents duplicate notifications on retries.
+5. The notification is customer-scoped through the existing notifications API. No customer email, phone, or private review data is exposed publicly.
+6. Notification persistence errors are logged but do not undo a successfully saved public response.
+7. Existing order and return notifications continue to use their existing orderId/orderNumber fields. Those fields are now optional at schema level solely because review-response notifications are not tied to a particular order.
+8. No MongoDB migration, new dependency, email/SMS provider, or transaction is required.
+
+FILES CHANGED
+Backend:
+- backend/src/models/Notification.ts
+- backend/src/routes/admin.ts
+
+Frontend:
+- frontend/src/features/account/services/accountService.ts
+- frontend/src/features/account/pages/NotificationsPage.tsx
+- frontend/src/features/products/pages/ProductDetailPage.tsx
+
+INSTALLATION — WINDOWS POWERSHELL
+1. Back up the current project and MongoDB database.
+2. Ensure Phase 12.9 has already been applied and both builds have succeeded.
+3. Stop backend and frontend development servers.
+4. Extract this ZIP.
+5. Copy the included backend and frontend folders into:
+   D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE
+   Preserve folder structure and replace only the five listed source files.
+6. Backend build:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+   npm run build
+7. Frontend build (separate terminal):
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+   npm run build
+8. Restart both servers.
+
+TESTING CHECKLIST
+A. Sign in as a customer who has already submitted a review for a product.
+B. Sign in as admin in another browser/session and open Admin > Review management > Approved.
+C. Publish a response to that customer's approved review.
+D. Sign in as the review owner and open Account > Notifications.
+E. Confirm one notification appears with the title "The Scent N Sillage Team replied to your review".
+F. Click "View review response" and confirm it opens the matching product page at the reviews section, where the published response is visible.
+G. Edit the response. Confirm the notification count does not increase.
+H. Remove and re-publish the response. Confirm no duplicate notification is created.
+I. Confirm order, return, review-request, and review-reminder notifications still render and their links still work.
+J. Confirm mark-as-read and mark-all-as-read continue to work for the new notification.
+
+API / DATA NOTES
+- No new endpoint is introduced. The existing admin PATCH /api/v1/admin/reviews/:id/reply endpoint creates the notification after the first successful response save.
+- Notification type added: review_response.
+- Dedupe key: review:<reviewId>:store_response.
+- Review response notifications intentionally omit orderId and orderNumber because a review can be associated with more than one qualifying delivered order and the notification is about the review itself.
+- Existing Notification documents remain valid; MongoDB does not require a migration for optional schema fields.
+
+VALIDATION
+The archive contains only the five changed source files and this README. Full backend/frontend builds and live MongoDB tests were not run in this preparation environment. Run both npm run build commands locally and complete the checklist before deploying.

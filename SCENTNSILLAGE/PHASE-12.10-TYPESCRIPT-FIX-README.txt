@@ -1,0 +1,47 @@
+SCENTNSILLAGE — PHASE 12.10 TYPESCRIPT BUILD FIX
+
+PURPOSE
+Fixes the TypeScript errors reported in backend/src/routes/admin.ts in the
+Phase 12.10 customer review-response notification endpoint.
+
+FIXES
+1. Normalizes req.params.id because the installed Express typings allow
+   string | string[]; ObjectId validation and all endpoint queries now use
+   the normalized string reviewId.
+2. Adds a narrow local type for the populated, lean review snapshot. This
+   resolves Mongoose's lean() result inference as a document-or-array union
+   when reading storeReply, productId, and userId.
+
+FILES
+- backend/src/routes/admin.ts
+
+INSTALLATION — WINDOWS POWERSHELL
+1. Stop the backend development server.
+2. Extract this ZIP.
+3. Copy the included backend folder into:
+   D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE
+   Allow Windows to replace:
+   backend\src\routes\admin.ts
+4. Run:
+
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+   npm run build
+
+5. If the backend build succeeds, run the frontend build as well:
+
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+   npm run build
+
+6. Restart the backend and retest publishing the first response to an
+   approved review. Confirm one customer notification is created. Editing,
+   removing, or re-publishing the response should not create another one.
+
+IMPORTANT
+This is a one-file corrective patch for Phase 12.10. It does not replace the
+other Phase 12.10 files and should be applied on top of your current Phase
+12.10 installation. Back up the existing admin.ts before replacing it.
+
+VALIDATION
+The correction is based on the exact Phase 12.10 admin.ts that produced the
+reported TypeScript errors. The ZIP structure is checked. A full project
+TypeScript build and live MongoDB test must be run in your local environment.

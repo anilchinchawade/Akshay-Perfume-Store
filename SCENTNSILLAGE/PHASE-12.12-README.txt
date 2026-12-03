@@ -1,0 +1,77 @@
+SCENTNSILLAGE — PHASE 12.12
+Customer Review Photo Gallery and Photo Filtering
+
+BASELINE
+This incremental patch is prepared against:
+SCENTNSILLAGE-upto-phase-12.11-customer-review-photo-uploads.zip
+
+IMPORTANT BASELINE FINDING
+The uploaded Phase 12.11 source still had an incomplete public product-review API response. The frontend expected ratingDistribution and pagination, but the backend returned only reviews, averageRating, and total. This mismatch causes the reported ProductDetailPage error:
+TypeError: Cannot read properties of undefined (reading 'map')
+
+This Phase 12.12 patch includes that API contract correction. You do not need to apply the earlier standalone Product Detail Crash Fix ZIP first. Do not overwrite these files with the older crash-fix ZIP after installing this phase.
+
+FEATURES
+1. Storefront customers can filter approved reviews to show only reviews with customer photos.
+2. The filter can be combined with the existing 1–5 star rating filter.
+3. Customer review photos open in an on-page lightbox instead of navigating away to Cloudinary.
+4. The lightbox closes when the backdrop or Close control is clicked.
+5. Existing review sorting remains available: newest, oldest, highest rating, lowest rating, and most helpful.
+6. Review pagination is restored and uses the active rating/photo filters.
+7. The rating summary and distribution remain based on all approved reviews, independent of the active list filters.
+8. The API returns a photoReviewCount for the filter control.
+9. Optional authentication restores each signed-in customer's helpful-vote state without exposing voter IDs.
+10. Public results continue to include only approved reviews. Existing photos and store responses are retained.
+11. Frontend fallback values prevent a missing optional ratingDistribution or pagination property from crashing the page.
+
+FILES INCLUDED (3)
+backend/src/routes/products.ts
+frontend/src/features/reviews/services/reviewService.ts
+frontend/src/features/products/pages/ProductDetailPage.tsx
+
+INSTALLATION — WINDOWS POWERSHELL
+1. Stop the backend and frontend development servers.
+2. Back up the current project and MongoDB database.
+3. Extract this ZIP.
+4. Copy the included backend and frontend folders into your existing project root, preserving folder paths. Replace only the three files listed above.
+5. Do not replace either .env file. No environment-variable changes are required.
+6. No new npm dependency or MongoDB migration is required.
+
+BACKEND BUILD
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+npm run build
+
+FRONTEND BUILD
+cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+npm run build
+
+Restart both servers after successful builds.
+
+TESTING CHECKLIST
+1. Open http://localhost:5173/product/amber-oud (or another product with approved reviews).
+2. Confirm the product detail page loads and the browser console has no ratingDistribution.map or pagination errors.
+3. Confirm the rating average and 5-to-1-star distribution are displayed.
+4. Click a star rating and confirm only reviews with that rating are shown.
+5. Click With photos and confirm only approved reviews containing at least one photo are shown.
+6. Combine a star rating with With photos and confirm both filters apply together.
+7. Click Clear filters and confirm all approved reviews return.
+8. Click a customer photo. Confirm it opens in the lightbox; click Close and the backdrop to close it.
+9. Change sorting to Most helpful and confirm reviews are ordered by helpful count.
+10. Test pagination with more than five matching approved reviews.
+11. While signed in, confirm the helpful button reflects the customer's existing vote after refresh. As a guest, confirm public reviews and photos still load.
+12. Confirm pending, rejected, and hidden reviews/photos are never exposed publicly.
+13. Confirm store responses still appear below the corresponding approved reviews.
+
+API CONTRACT
+GET /api/v1/products/:slug/reviews?page=1&rating=5&sortBy=helpful&withPhotos=true
+
+Response data includes:
+- reviews: current page of approved reviews matching filters
+- averageRating: average across all approved reviews for the product
+- total: count of all approved reviews for the product
+- photoReviewCount: count of approved reviews containing photos
+- ratingDistribution: counts and percentages for ratings 5, 4, 3, 2, 1
+- pagination: page, limit, total matching active filters, totalPages
+
+VALIDATION NOTES
+The three modified TypeScript/TSX files passed TypeScript transpilation syntax checks and the ZIP passed its integrity check during preparation. A full project TypeScript build, live MongoDB query test, and browser test were not run in this preparation environment. Run both npm run build commands and the checklist above locally.

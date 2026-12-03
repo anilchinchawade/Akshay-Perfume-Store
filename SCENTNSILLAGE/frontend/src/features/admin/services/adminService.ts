@@ -43,7 +43,27 @@ export interface AdminUpiSubmission {
   createdAt: string;
   reviewedAt?: string;
 }
-export interface AdminReview { _id: string; rating: number; title: string; comment: string; status: "pending" | "approved" | "rejected" | "hidden"; createdAt: string; moderationHistory?: { status: string; note?: string; changedAt: string; changedBy?: { fullName?: string; email?: string } }[]; userId?: { fullName?: string; email?: string }; productId?: { name?: string; brand?: string }; }
+export interface AdminReview {
+  _id: string;
+  rating: number;
+  title: string;
+  comment: string;
+  photos?: string[];
+  photoModerationHistory?: {
+    photoUrl: string;
+    reason: string;
+    changedAt: string;
+    changedBy?: { fullName?: string; email?: string };
+    cloudinaryDeletionStatus?: "pending" | "deleted" | "failed";
+  }[];
+  status: "pending" | "approved" | "rejected" | "hidden";
+  createdAt: string;
+  moderationHistory?: { status: string; note?: string; changedAt: string; changedBy?: { fullName?: string; email?: string } }[];
+  storeReply?: { message: string; repliedAt: string; repliedBy?: { fullName?: string; email?: string } };
+  replyHistory?: { action: "saved" | "removed"; message?: string; changedAt: string; changedBy?: { fullName?: string; email?: string } }[];
+  userId?: { fullName?: string; email?: string };
+  productId?: { name?: string; brand?: string };
+}
 export interface AdminReviewStats { total: number; pending: number; approved: number; rejected: number; hidden: number; averageRating: number; approvedCount: number; ratingBreakdown: Record<number, number>; }
 
 export interface ReviewAnalytics {
@@ -54,7 +74,22 @@ export interface ReviewAnalytics {
   topProducts: { productId: string; name?: string; brand?: string; reviewCount: number; averageRating: number }[];
   helpfulReviews: { _id: string; rating: number; title: string; comment: string; helpfulCount: number; productId?: { name?: string; brand?: string } }[];
   reportBreakdown: Record<string, Record<string, number>>;
+  quality: { approvedReviews: number; averageCommentWords: number; detailedReviews: number; detailedReviewRate: number; sentiment: { positive: number; neutral: number; negative: number } };
+  monthlyRatingTrend: { year: number; month: number; reviews: number; averageRating: number }[];
+  photoInsights: {
+    approvedPhotos: number; reviewsWithPhotos: number; removalOutcomes: Record<string, number>;
+    monthlyTrend: { year: number; month: number; photoReviews: number; photos: number }[];
+    topProducts: { productId: string; name?: string; brand?: string; reviewCount: number; photoReviewCount: number; photoParticipationRate: number }[];
+  };
+  negativeFeedbackProducts: { productId: string; name?: string; brand?: string; negativeReviews: number; averageRating: number }[];
 }
+
+export interface AdminReviewActivityEvent {
+  id: string; type: "moderation" | "response" | "photo" | "report"; action: string;
+  reviewId: string; reviewTitle: string; rating?: number; productName: string;
+  adminName: string; occurredAt: string; detail: string;
+}
+
 export interface AdminCustomer { _id: string; fullName: string; email: string; phone?: string; isActive: boolean; createdAt: string; }
 
 export interface AdminReturnRequest {
@@ -107,8 +142,36 @@ export const adminService = {
     return apiRequest<ApiResult<{ reviews: AdminReview[]; pagination: { page: number; pages: number; total: number }; stats: AdminReviewStats }>>(`/admin/reviews?${query.toString()}`);
   },
   moderateReview: (id: string, status: "approved" | "rejected" | "hidden", note = "") => apiRequest<ApiResult<{ review: AdminReview }>>(`/admin/reviews/${encodeURIComponent(id)}`, { method: "PATCH", body: { status, note } }),
+  replyToReview: (id: string, payload: { action: "save"; message: string } | { action: "remove" }) =>
+    apiRequest<ApiResult<{ review: AdminReview }>>(`/admin/reviews/${encodeURIComponent(id)}/reply`, { method: "PATCH", body: payload }),
+  removeReviewPhoto: (id: string, photoUrl: string, reason: string) =>
+    apiRequest<ApiResult<{ review: AdminReview; photoRemoved: boolean; cloudinaryDeleted: boolean; warning?: string }>>(
+      `/admin/reviews/${encodeURIComponent(id)}/photos/remove`,
+      { method: "PATCH", body: { photoUrl, reason } },
+    ),
   reviewReports: (status = "pending") => apiRequest<ApiResult<{ reports: any[]; pagination: { page: number; pages: number; total: number }; stats: Record<string, number> }>>(`/admin/review-reports?status=${encodeURIComponent(status)}`),
   reviewAnalytics: (range: "30" | "90" | "365" | "all" = "30") => apiRequest<ApiResult<ReviewAnalytics>>(`/admin/review-analytics?range=${range}`),
+  reviewActivity: (params: { range?: "30" | "90" | "365" | "all"; type?: "all" | "moderation" | "response" | "photo" | "report"; search?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => { if (value !== undefined && value !== "") query.set(key, String(value)); });
+    return apiRequest<ApiResult<{ events: AdminReviewActivityEvent[]; pagination: { page: number; pages: number; total: number; limit: number }; range: string; type: string; generatedAt: string; sourceLimitReached: boolean }>>(`/admin/review-activity?${query.toString()}`);
+  },
+  exportReviewActivity: async (params: { range?: "30" | "90" | "365" | "all"; type?: "all" | "moderation" | "response" | "photo" | "report"; search?: string } = {}) => {
+    const query = new URLSearchParams({ format: "csv" });
+    Object.entries(params).forEach(([key, value]) => { if (value !== undefined && value !== "") query.set(key, String(value)); });
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+    const request = () => fetch(`${baseUrl}/admin/review-activity?${query.toString()}`, { credentials: "include", headers: { Accept: "text/csv" } });
+    let response = await request();
+    if (response.status === 401) {
+      await apiRequest<ApiResult<unknown>>("/auth/refresh", { method: "POST" });
+      response = await request();
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as { message?: string } | null;
+      throw new Error(payload?.message || "Unable to export review activity. Please try again.");
+    }
+    return { blob: await response.blob(), sourceLimitReached: response.headers.get("X-Source-Limit-Reached") === "true" };
+  },
   reviewReportAction: (id: string, decision: "under_review" | "dismiss" | "hide" | "reject", adminNote: string) => apiRequest<ApiResult<{ report: any }>>(`/admin/review-reports/${encodeURIComponent(id)}`, { method: "PATCH", body: { decision, adminNote } }),
   customers: (search = "") => apiRequest<ApiResult<{ customers: AdminCustomer[] }>>(`/admin/customers?search=${encodeURIComponent(search)}`),
   returnRequests: (status?: AdminReturnRequest["status"]) => apiRequest<ApiResult<{ requests: AdminReturnRequest[]; pagination: { page: number; pages: number; total: number } }>>(`/admin/returns${status ? `?status=${status}` : ""}`),

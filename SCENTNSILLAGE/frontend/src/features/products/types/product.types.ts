@@ -54,6 +54,7 @@ export interface Product {
   isDiscoverySet: boolean;
   authenticityGuaranteed: boolean;
   batchInformation: string;
+  recommendationReason?: string;
 }
 
 export interface ProductFilters {

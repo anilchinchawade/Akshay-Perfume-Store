@@ -1,0 +1,64 @@
+SCENTNSILLAGE – PHASE 12.18
+Review Activity Audit Log CSV Export
+
+WHAT THIS PHASE ADDS
+- Adds an “Export filtered CSV” action to Admin → Review activity.
+- Exports the full filtered activity result, not only the currently visible page.
+- Uses the selected date range, activity type and applied search term.
+- CSV columns: activity type, action, review ID, review title, rating, product,
+  administrator, event timestamp and recorded details.
+- Keeps the existing 3,000-review / 3,000-report source-document safety limit and
+  indicates when the export reached that limit.
+- Uses UTF-8 BOM and quoted CSV cells for Excel compatibility.
+- Protects spreadsheet users from CSV formula injection in text fields.
+- Uses the existing admin authentication and refresh-cookie flow.
+- Does not export customer names, email addresses, reporter identities, review comments,
+  helpful-voter IDs or customer-uploaded photo URLs.
+- No new package dependencies and no MongoDB migration.
+
+FILES IN THIS PATCH
+backend/src/app.ts
+backend/src/routes/admin.ts
+frontend/src/features/admin/services/adminService.ts
+frontend/src/features/admin/pages/AdminReviewActivityPage.tsx
+
+INSTALLATION (WINDOWS POWERSHELL)
+1. Extract this ZIP.
+2. Copy the backend and frontend folders into your existing SCENTNSILLAGE project folder.
+   Allow Windows to replace the listed files.
+3. Build the backend:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+   npm run build
+4. Build the frontend in a separate PowerShell window:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+   npm run build
+5. Start/restart the backend and frontend.
+6. Sign in as an administrator and open Admin → Review activity.
+
+TESTING CHECKLIST
+- Export All activity for Last 30 days and open the CSV in Excel.
+- Export Review moderation only; verify unrelated activity types are absent.
+- Export Store responses, Photo moderation and Abuse reports separately.
+- Apply a search term and verify the exported rows match the search.
+- Change the date range and verify the exported rows use the selected range.
+- Confirm export includes events from all result pages, not just the visible page.
+- Confirm customer names, email addresses, reporter identities, review comments and photo URLs
+  are not present in the export.
+- Test with an expired access token to confirm the refresh-cookie flow still permits export.
+- Confirm the activity timeline, pagination and Phase 12.16 Review analytics CSV export still work.
+
+IMPLEMENTATION NOTES
+- Export reuses the same server-side filtering and event construction as the audit timeline.
+- The endpoint remains protected by the existing requireAuth + requireAdmin middleware.
+- The audit feed reads at most 3,000 review documents and 3,000 report documents for the
+  selected range. When either source reaches its cap, the response header
+  X-Source-Limit-Reached is set to true and the page displays a warning after download.
+- Older events beyond the source cap require narrowing the date range. Historical decisions
+  that were never recorded before Phase 12.17 cannot be reconstructed.
+- The CORS configuration exposes only the source-limit response header added by this phase.
+
+VALIDATION
+- ZIP integrity and TypeScript/TSX syntax transpilation checks were performed.
+- Full TypeScript builds and live API/browser download tests were not run here because the
+  package dependencies were not available in the offline build environment.
+- Run both npm run build commands above and complete the checklist before deployment.

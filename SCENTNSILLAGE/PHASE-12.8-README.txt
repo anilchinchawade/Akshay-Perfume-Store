@@ -1,0 +1,51 @@
+SCENTNSILLAGE — PHASE 12.8
+Automated Post-Purchase Review Requests and Reminders
+
+WHAT THIS PATCH ADDS
+1. A background worker checks delivered and paid orders every six hours.
+2. Three days after delivery, it creates an in-app review request for each purchased product that the customer has not reviewed.
+3. Seven days after delivery, it creates one in-app reminder if the customer still has not reviewed that product.
+4. A review submitted at any time before a worker pass suppresses future reminders for that product.
+5. Notifications use unique dedupe keys, so repeated worker runs do not create duplicates.
+6. The worker is safe for standalone MongoDB and does not use transactions.
+7. COD orders qualify only after COD collection has changed paymentStatus to paid.
+
+IMPORTANT SCOPE
+These are in-app notifications visible in Account > Notifications. No email or SMS is sent because no email/SMS provider is configured in this project.
+
+FILES TO REPLACE / ADD
+Replace:
+- backend/src/models/Notification.ts
+- backend/src/server.ts
+- frontend/src/features/account/services/accountService.ts
+
+Add:
+- backend/src/utils/reviewRequestWorker.ts
+
+INSTALLATION (WINDOWS POWERSHELL)
+1. Stop the backend and frontend development servers.
+2. Extract this ZIP.
+3. Copy the backend and frontend folders into your existing SCENTNSILLAGE project root, preserving folder structure and choosing Replace for the three listed files.
+4. Start backend:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\backend"
+   npm run build
+   npm run dev
+5. Start frontend in a separate terminal:
+   cd "D:\Anil\Perfume Store Project for Akshay\SCENTNSILLAGE\frontend"
+   npm run build
+   npm run dev
+
+TESTING
+A. Use an existing delivered and paid order, or create a test order and mark it delivered and paid using the normal admin workflow.
+B. For a quick test, temporarily adjust INITIAL_REQUEST_AFTER_DAYS and REMINDER_AFTER_DAYS in backend/src/utils/reviewRequestWorker.ts to 0, restart the backend, and inspect Account > Notifications. Restore 3 and 7 afterwards and rebuild.
+C. Verify one review_request per order/product. Restart the backend or wait for another worker pass; duplicates should not appear.
+D. Submit a review for that product. The next worker pass must not create a review_reminder.
+E. For reminder testing, temporarily set REMINDER_AFTER_DAYS to 0 and INITIAL_REQUEST_AFTER_DAYS to 0. Restore the production values after testing.
+F. Verify an unpaid COD order does not receive a request. After the admin records COD collection and paymentStatus becomes paid, it becomes eligible once its delivery age reaches the configured threshold.
+
+BUILD / RUNTIME NOTES
+- The worker runs immediately at backend startup and then every six hours.
+- A worker pass is guarded against overlapping executions within the same backend process.
+- Notifications are created with upsert + unique dedupeKey, so repeated passes are idempotent.
+- The worker never changes order, payment, or inventory state.
+- This patch was prepared against the Phase 12.1 base plus the previously supplied Phase 12.2–12.7 patches. It has not been built against your local environment; run both builds and share any TypeScript errors before proceeding.
